@@ -45,7 +45,7 @@
     "build:types": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p jsconfig.json --noEmit",
     "test": "node --test",
-    "test:unit": "node --test test/tar-unit.test.js test/low-memory-unit.test.js test/concurrency-unit.test.js",
+    "test:unit": "node --test test/tar-unit.test.js test/concurrency-unit.test.js",
     "test:integration": "node --test test/azurite-smoke.test.js",
     "pretest:types": "npm run build:types",
     "test:types": "tsc -p tsconfig.types-test.json",

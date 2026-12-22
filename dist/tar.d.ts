@@ -38,20 +38,6 @@ export function pad512(size: number): number;
  * @returns {Buffer}
  */
 export function encodeLongLinkHeader(path: string): Buffer;
-/**
- * Decompose a number into power-of-2 components (descending).
- * Returns an empty array for 0.
- *
- * @param {number} n - value to decompose (0–1023)
- * @returns {number[]}
- */
-export function decomposeBits(n: number): number[];
-/**
- * Power-of-2 pad sizes used as building blocks. Any padding 0–511
- * can be assembled from these. End-of-archive is two pad/512 objects.
- * @type {number[]}
- */
-export const PAD_SIZES: number[];
 export type TarEntry = {
     /**
      * - file path in archive

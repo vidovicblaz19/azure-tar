@@ -1,10 +1,29 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mapLimit } from '../src/concurrency.js';
+import {
+  mapLimit,
+  DEFAULT_CONCURRENCY,
+  METADATA_CONCURRENCY,
+  UPLOADS_CONCURRENCY,
+  COPIES_CONCURRENCY,
+} from '../src/concurrency.js';
 
 function tick() {
   return new Promise((resolve) => setImmediate(resolve));
 }
+
+describe('concurrency defaults', () => {
+  it('exports Azure phase defaults', () => {
+    assert.equal(METADATA_CONCURRENCY, 16);
+    assert.equal(UPLOADS_CONCURRENCY, 8);
+    assert.equal(COPIES_CONCURRENCY, 8);
+    assert.deepEqual(DEFAULT_CONCURRENCY, {
+      metadata: 16,
+      uploads: 8,
+      copies: 8,
+    });
+  });
+});
 
 describe('mapLimit', () => {
   it('preserves input order and bounds concurrency', async () => {

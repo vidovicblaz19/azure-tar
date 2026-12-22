@@ -1,17 +1,17 @@
 /** Maximum concurrent metadata requests per createTar run. */
 export const METADATA_CONCURRENCY = 16;
 
-/** Maximum concurrent header/part uploads per createTar run. */
-export const UPLOAD_CONCURRENCY = 8;
+/** Maximum concurrent local block uploads per createTar run. */
+export const UPLOADS_CONCURRENCY = 8;
 
-/** Maximum concurrent compose batches per merge level. */
-export const COMPOSE_CONCURRENCY = 8;
+/** Maximum concurrent server-side source copies per createTar run. */
+export const COPIES_CONCURRENCY = 8;
 
 /** Default per-phase concurrency caps. */
 export const DEFAULT_CONCURRENCY = Object.freeze({
   metadata: METADATA_CONCURRENCY,
-  uploads: UPLOAD_CONCURRENCY,
-  compose: COMPOSE_CONCURRENCY,
+  uploads: UPLOADS_CONCURRENCY,
+  copies: COPIES_CONCURRENCY,
 });
 
 /**

@@ -1,4 +1,4 @@
-import { TarGcsError, ErrCode } from './errors.js';
+import { TarAzureError, ErrCode } from './errors.js';
 
 /** Maximum value representable in an 11-digit octal tar field. */
 const MAX_OCTAL_SIZE = 8 ** 11 - 1;
@@ -36,7 +36,7 @@ function writeOctal(buf, off, size, num) {
  */
 function writeSizeField(buf, off, fieldSize, num, largeFileSupport) {
   if (!Number.isSafeInteger(num) || num < 0) {
-    throw new TarGcsError(`Invalid tar entry size: ${num}.`, {
+    throw new TarAzureError(`Invalid tar entry size: ${num}.`, {
       code: ErrCode.INVALID_SIZE,
       detail: { size: num },
     });
@@ -48,7 +48,7 @@ function writeSizeField(buf, off, fieldSize, num, largeFileSupport) {
   }
 
   if (!largeFileSupport) {
-    throw new TarGcsError(
+    throw new TarAzureError(
       `Tar entry size ${num} exceeds the ${MAX_OCTAL_SIZE}-byte octal field limit. Enable largeFileSupport to use GNU base-256 encoding.`,
       {
         code: ErrCode.FILE_TOO_LARGE,
@@ -153,12 +153,6 @@ export function pad512(size) {
   // Avoid bitwise ops here: they coerce to 32 bits and overflow above 2 GiB.
   return Math.ceil(size / 512) * 512;
 }
-/**
- * Power-of-2 pad sizes used as building blocks. Any padding 0–511
- * can be assembled from these. End-of-archive is two pad/512 objects.
- * @type {number[]}
- */
-export const PAD_SIZES = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512];
 
 /**
  * Create a 512-byte GNU tar LongLink header (typeflag 'L') for
@@ -190,23 +184,4 @@ export function encodeLongLinkHeader(path) {
   writeOctal(buf, 148, 7, sum);
 
   return buf;
-}
-
-/**
- * Decompose a number into power-of-2 components (descending).
- * Returns an empty array for 0.
- *
- * @param {number} n - value to decompose (0–1023)
- * @returns {number[]}
- */
-export function decomposeBits(n) {
-  const bits = [];
-  let rem = n;
-  for (let bit = 512; bit >= 1; bit >>= 1) {
-    if (rem >= bit) {
-      bits.push(bit);
-      rem -= bit;
-    }
-  }
-  return bits;
 }

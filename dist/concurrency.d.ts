@@ -12,13 +12,13 @@
 export function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T, index: number) => Promise<R>): Promise<R[]>;
 /** Maximum concurrent metadata requests per createTar run. */
 export const METADATA_CONCURRENCY: 16;
-/** Maximum concurrent header/part uploads per createTar run. */
-export const UPLOAD_CONCURRENCY: 8;
-/** Maximum concurrent compose batches per merge level. */
-export const COMPOSE_CONCURRENCY: 8;
+/** Maximum concurrent local block uploads per createTar run. */
+export const UPLOADS_CONCURRENCY: 8;
+/** Maximum concurrent server-side source copies per createTar run. */
+export const COPIES_CONCURRENCY: 8;
 /** Default per-phase concurrency caps. */
 export const DEFAULT_CONCURRENCY: Readonly<{
     metadata: 16;
     uploads: 8;
-    compose: 8;
+    copies: 8;
 }>;
