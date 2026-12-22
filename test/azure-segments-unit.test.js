@@ -1,7 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeContainer } from './fake-azure.js';
-import { runCreateTar } from '../src/archive.js';
 import { createTar } from '../src/index.js';
 import { resolveConfig } from '../src/config.js';
 import { buildBlockPlan } from '../src/planner.js';
@@ -133,16 +132,16 @@ describe('Azure block limits', () => {
     const cfg = configFor(container, { files: [] });
 
     await assert.rejects(
-      runCreateTar(cfg, { maxBlocksPerCommit: 1 }),
+      createTar(cfg, { maxBlocksPerCommit: 1 }),
       RangeError,
     );
     await assert.rejects(
-      runCreateTar(cfg, { maxBlocksPerCommit: MAX_COMMITTED_BLOCKS + 1 }),
+      createTar(cfg, { maxBlocksPerCommit: MAX_COMMITTED_BLOCKS + 1 }),
       RangeError,
     );
-    await assert.rejects(runCreateTar(cfg, { pageSize: 0 }), RangeError);
+    await assert.rejects(createTar(cfg, { pageSize: 0 }), RangeError);
     await assert.rejects(
-      runCreateTar(cfg, { maxLocalBlockSize: 0 }),
+      createTar(cfg, { maxLocalBlockSize: 0 }),
       RangeError,
     );
   });
@@ -162,7 +161,7 @@ describe('segment staging', () => {
       targetKey: 'output.tar',
     });
 
-    const result = await runCreateTar(cfg, {
+    const result = await createTar(cfg, {
       maxBlocksPerCommit: 4,
       runToken: 'segtest',
     });
@@ -197,7 +196,7 @@ describe('segment staging', () => {
       targetKey: 'output.tar',
     });
 
-    await runCreateTar(cfg, {
+    await createTar(cfg, {
       maxBlocksPerCommit: 2,
       runToken: 'tree',
     });
@@ -233,7 +232,7 @@ describe('segment staging', () => {
       blockSize: 4,
     });
 
-    await runCreateTar(cfg, {
+    await createTar(cfg, {
       maxBlocksPerCommit: 2,
       runToken: 'split',
     });
@@ -304,7 +303,7 @@ describe('lowMemory paging and cleanup', () => {
       targetKey: 'output.tar',
       lowMemory: true,
     });
-    await runCreateTar(cfg, { pageSize: 2, runToken: 'paged' });
+    await createTar(cfg, { pageSize: 2, runToken: 'paged' });
 
     const pagedBytes = pagedContainer.blobs.get('output.tar');
     assert.ok(pagedBytes);
@@ -346,7 +345,7 @@ describe('lowMemory paging and cleanup', () => {
     });
 
     await assert.rejects(
-      runCreateTar(cfg, { pageSize: 1, runToken: 'fail' }),
+      createTar(cfg, { pageSize: 1, runToken: 'fail' }),
       /segment commit failed/,
     );
 
@@ -378,7 +377,7 @@ describe('lowMemory paging and cleanup', () => {
     });
 
     await assert.rejects(
-      runCreateTar(cfg, { maxBlocksPerCommit: 2, runToken: 'tgtfail' }),
+      createTar(cfg, { maxBlocksPerCommit: 2, runToken: 'tgtfail' }),
       /target commit failed/,
     );
 
