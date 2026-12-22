@@ -24,6 +24,13 @@
 
 /** @typedef {'metadata' | 'uploads' | 'copies'} FakePhase */
 
+/**
+ * @typedef {object} FakeFailureHooks
+ * @property {(blobName: string, blockId: string) => Error | undefined} [stageBlock]
+ * @property {(blobName: string, blockId: string, sourceURL: string) => Error | undefined} [stageBlockFromURL]
+ * @property {(blobName: string) => Error | undefined} [commitBlockList]
+ */
+
 /** @type {FakePhase[]} */
 const PHASES = ['metadata', 'uploads', 'copies'];
 
@@ -94,6 +101,11 @@ export class FakeBlobClient {
   async stageBlock(blockId, body, contentLength, options) {
     return this.container.track('uploads', async () => {
       await this.container.waitForBlock(blockId);
+      const failure = this.container.failureHooks.stageBlock?.(
+        this.name,
+        blockId,
+      );
+      if (failure) throw failure;
       const data =
         typeof body === 'string'
           ? Buffer.from(body)
@@ -125,6 +137,12 @@ export class FakeBlobClient {
   async stageBlockFromURL(blockId, sourceURL, offset = 0, count, options) {
     return this.container.track('copies', async () => {
       await this.container.waitForBlock(blockId);
+      const failure = this.container.failureHooks.stageBlockFromURL?.(
+        this.name,
+        blockId,
+        sourceURL,
+      );
+      if (failure) throw failure;
       this.container.copyCalls.push({
         name: this.name,
         blockId,
@@ -148,6 +166,8 @@ export class FakeBlobClient {
    * @param {unknown} [options]
    */
   async commitBlockList(blockIds, options) {
+    const failure = this.container.failureHooks.commitBlockList?.(this.name);
+    if (failure) throw failure;
     const staged = this.container.stagedBlocks.get(this.name);
     if (!staged) {
       throw new Error(`No staged blocks for ${this.name}`);
@@ -212,9 +232,14 @@ export class FakeBlobClient {
   }
 
   async downloadToBuffer() {
+    this.container.downloadCalls.push(this.name);
     const data = this.container.blobs.get(this.name);
     if (!data) throw new Error(`Blob not found: ${this.name}`);
     return Buffer.from(data);
+  }
+
+  async exists() {
+    return this.container.blobs.has(this.name);
   }
 
   async deleteIfExists() {
@@ -249,9 +274,13 @@ export class FakeContainer {
     /** @type {string[]} */
     this.deleteCalls = [];
     /** @type {string[]} */
+    this.downloadCalls = [];
+    /** @type {string[]} */
     this.metadataCalls = [];
     /** @type {Map<string, number>} */
     this.blockDelays = new Map();
+    /** @type {FakeFailureHooks} */
+    this.failureHooks = {};
     this.updated = new Date('2026-01-01T00:00:00Z');
     /** @type {Record<FakePhase, number>} */
     this.inFlight = { metadata: 0, uploads: 0, copies: 0 };
