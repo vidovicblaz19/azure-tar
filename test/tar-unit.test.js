@@ -4,22 +4,18 @@ import { encodeHeader, encodeLongLinkHeader, pad512 } from '../src/tar.js';
 import { resolveConfig, DEFAULT_BLOCK_SIZE, MAX_BLOCK_SIZE } from '../src/config.js';
 import { TarAzureError, ErrCode } from '../src/errors.js';
 import { DEFAULT_CONCURRENCY } from '../src/concurrency.js';
+import { readTarSize as readSize } from './helpers.js';
 
 const GIB = 1024 ** 3;
 
 /**
- * @param {Buffer} header
- * @returns {number}
+ * @returns {any}
  */
-function readSize(header) {
-  if (header[124] === 0x80) {
-    let size = 0;
-    for (let i = 125; i < 136; i++) size = size * 256 + header[i];
-    return size;
-  }
-
-  const octal = header.subarray(124, 136).toString('utf8').replace(/\0.*$/, '').trim();
-  return parseInt(octal, 8);
+function containerStub() {
+  return {
+    getBlobClient() {},
+    getBlockBlobClient() {},
+  };
 }
 
 /**
@@ -135,7 +131,7 @@ describe('encodeLongLinkHeader', () => {
 describe('resolveConfig defaults', () => {
   it('defaults workPrefix, blockSize, validation, and largeFileSupport', () => {
     const cfg = resolveConfig(
-      /** @type {any} */ ({ container: {}, files: [], targetKey: 'archive.tar' }),
+      /** @type {any} */ ({ container: containerStub(), files: [], targetKey: 'archive.tar' }),
     );
 
     assert.equal(cfg.workPrefix, 'tmp/azure-tar/');
@@ -148,13 +144,13 @@ describe('resolveConfig defaults', () => {
 
   it('defaults and overrides largeFileSupport', () => {
     const cfg = resolveConfig(
-      /** @type {any} */ ({ container: {}, files: [], targetKey: 'archive.tar' }),
+      /** @type {any} */ ({ container: containerStub(), files: [], targetKey: 'archive.tar' }),
     );
     assert.equal(cfg.largeFileSupport, true);
 
     const disabled = resolveConfig(
       /** @type {any} */ ({
-        container: {},
+        container: containerStub(),
         files: [],
         targetKey: 'archive.tar',
         largeFileSupport: false,
@@ -171,7 +167,7 @@ describe('resolveConfig validation', () => {
    */
   function expectInvalid(overrides, field) {
     const opts = {
-      container: {},
+      container: containerStub(),
       files: [],
       targetKey: 'archive.tar',
       ...overrides,
@@ -206,25 +202,78 @@ describe('resolveConfig validation', () => {
     expectInvalid({ targetKey: null }, 'targetKey');
   });
 
-  it('rejects non-object container', () => {
+  it('rejects non-object or non-container values', () => {
     expectInvalid({ container: 'not-a-client' }, 'container');
     expectInvalid({ container: 42 }, 'container');
     expectInvalid({ container: [] }, 'container');
+    expectInvalid({ container: {} }, 'container');
+    expectInvalid({ container: { getBlobClient() {} } }, 'container');
   });
 
   it('rejects a non-array files value', () => {
     expectInvalid({ files: 'file.txt' }, 'files');
   });
 
-  it('rejects non-string workPrefix', () => {
+  it('rejects invalid workPrefix values', () => {
     expectInvalid({ workPrefix: 1 }, 'workPrefix');
     expectInvalid({ workPrefix: null }, 'workPrefix');
+    expectInvalid({ workPrefix: '' }, 'workPrefix');
+  });
+
+  it('rejects non-boolean behavior flags', () => {
+    for (const field of ['lowMemory', 'validation', 'largeFileSupport']) {
+      expectInvalid({ [field]: 'true' }, field);
+      expectInvalid({ [field]: 1 }, field);
+      expectInvalid({ [field]: null }, field);
+    }
+  });
+
+  it('resolves and validates sourceSasTtlMs', () => {
+    const defaultCfg = resolveConfig(
+      /** @type {any} */ ({
+        container: containerStub(),
+        files: [],
+        targetKey: 'archive.tar',
+      }),
+    );
+    assert.equal(defaultCfg.sourceSasTtlMs, 60 * 60 * 1000);
+
+    const custom = resolveConfig(
+      /** @type {any} */ ({
+        container: containerStub(),
+        files: [],
+        targetKey: 'archive.tar',
+        sourceSasTtlMs: 5 * 60 * 1000,
+      }),
+    );
+    assert.equal(custom.sourceSasTtlMs, 5 * 60 * 1000);
+
+    for (const sourceSasTtlMs of [0, -1, 1.5, '1000', null]) {
+      expectInvalid({ sourceSasTtlMs }, 'sourceSasTtlMs');
+    }
+  });
+
+  it('validates optional signal', () => {
+    const controller = new AbortController();
+    const cfg = resolveConfig(
+      /** @type {any} */ ({
+        container: containerStub(),
+        files: [],
+        targetKey: 'archive.tar',
+        signal: controller.signal,
+      }),
+    );
+    assert.equal(cfg.signal, controller.signal);
+
+    expectInvalid({ signal: {} }, 'signal');
+    expectInvalid({ signal: 'signal' }, 'signal');
+    expectInvalid({ signal: null }, 'signal');
   });
 
   it('accepts valid blockSize values', () => {
     for (const blockSize of [1, 1024 * 1024, DEFAULT_BLOCK_SIZE, MAX_BLOCK_SIZE]) {
       const cfg = resolveConfig(
-        /** @type {any} */ ({ container: {}, files: [], targetKey: 'archive.tar', blockSize }),
+        /** @type {any} */ ({ container: containerStub(), files: [], targetKey: 'archive.tar', blockSize }),
       );
       assert.equal(cfg.blockSize, blockSize);
     }
@@ -280,7 +329,7 @@ describe('resolveConfig validation', () => {
     const files = ['a.txt', { name: 'b.txt', size: 0, mtime: new Date(0) }];
     const cfg = resolveConfig(
       /** @type {any} */ ({
-        container: {},
+        container: containerStub(),
         files,
         targetKey: 'archive.tar',
         workPrefix: 'work',
@@ -293,7 +342,7 @@ describe('resolveConfig validation', () => {
   });
 
   it('resolves concurrency defaults, scalar, and per-phase values', () => {
-    const base = { container: {}, files: [], targetKey: 'archive.tar' };
+    const base = { container: containerStub(), files: [], targetKey: 'archive.tar' };
 
     assert.deepEqual(
       resolveConfig(/** @type {any} */ (base)).concurrency,

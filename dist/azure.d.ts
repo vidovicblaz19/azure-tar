@@ -1,12 +1,20 @@
 /**
+ * Classify how source-copy URLs must be authorized for a container client.
+ *
+ * @param {AzureContainer} container
+ * @returns {SourceAuthMode}
+ */
+export function getSourceAuthMode(container: AzureContainer): SourceAuthMode;
+/**
  * Fetch metadata for one blob using getProperties().
  *
  * @param {AzureContainer} container
  * @param {string} name
  * @param {Date} [fallbackMtime]
+ * @param {AbortSignal} [signal]
  * @returns {Promise<AzureBlobInfo>}
  */
-export function getBlobInfo(container: AzureContainer, name: string, fallbackMtime?: Date): Promise<AzureBlobInfo>;
+export function getBlobInfo(container: AzureContainer, name: string, fallbackMtime?: Date, signal?: AbortSignal): Promise<AzureBlobInfo>;
 /**
  * Resolve blob names / specs into full AzureBlobInfo by fetching
  * metadata for any entries missing size.
@@ -14,9 +22,10 @@ export function getBlobInfo(container: AzureContainer, name: string, fallbackMti
  * @param {AzureContainer} container
  * @param {(string|TarFileSpec)[]} entries
  * @param {number} [limit] - Max concurrent metadata requests
+ * @param {AbortSignal} [signal]
  * @returns {Promise<AzureBlobInfo[]>}
  */
-export function resolveFiles(container: AzureContainer, entries: (string | TarFileSpec)[], limit?: number): Promise<AzureBlobInfo[]>;
+export function resolveFiles(container: AzureContainer, entries: (string | TarFileSpec)[], limit?: number, signal?: AbortSignal): Promise<AzureBlobInfo[]>;
 /**
  * Resolve files page by page for low-memory mode.
  *
@@ -24,17 +33,19 @@ export function resolveFiles(container: AzureContainer, entries: (string | TarFi
  * @param {(string|TarFileSpec)[]} entries
  * @param {number} [limit] - Max concurrent metadata requests
  * @param {number} [pageSize]
+ * @param {AbortSignal} [signal]
  * @yields {AzureBlobInfo[]}
  */
-export function resolveFilesPaged(container: AzureContainer, entries: (string | TarFileSpec)[], limit?: number, pageSize?: number): AsyncGenerator<AzureBlobInfo[], void, unknown>;
+export function resolveFilesPaged(container: AzureContainer, entries: (string | TarFileSpec)[], limit?: number, pageSize?: number, signal?: AbortSignal): AsyncGenerator<AzureBlobInfo[], void, unknown>;
 /**
  * Read result metadata from the committed destination blob.
  *
  * @param {AzureContainer} container
  * @param {string} key
+ * @param {AbortSignal} [signal]
  * @returns {Promise<TarResult>}
  */
-export function getResultMeta(container: AzureContainer, key: string): Promise<TarResult>;
+export function getResultMeta(container: AzureContainer, key: string, signal?: AbortSignal): Promise<TarResult>;
 /**
  * Build source URL / authorization for Put Block From URL.
  *
@@ -69,10 +80,12 @@ export function deleteBlobIfExists(container: AzureContainer, name: string): Pro
  * @param {Buffer} bytes
  * @param {object} [opts]
  * @param {boolean} [opts.validation] - Enable transactional MD5 validation (default true)
+ * @param {AbortSignal} [opts.signal]
  * @returns {Promise<void>}
  */
 export function stageLocalBlock(container: AzureContainer, blobName: string, blockId: string, bytes: Buffer, opts?: {
     validation?: boolean | undefined;
+    signal?: AbortSignal | undefined;
 }): Promise<void>;
 /**
  * Stage a server-side source range block with Put Block From URL.
@@ -125,8 +138,17 @@ export type SourceCopyOptions = {
      * - Pin the source URL to a specific blob version when available
      */
     versionId?: string | undefined;
+    /**
+     * - Pre-fetched bearer token (internal caching)
+     */
+    accessToken?: import("@azure/core-auth").AccessToken | undefined;
+    /**
+     * - Optional cancellation signal
+     */
+    signal?: AbortSignal | undefined;
 };
 export type SourceCopyAccess = {
     sourceUrl: string;
     sourceAuthorization?: import("@azure/storage-blob").HttpAuthorization | undefined;
 };
+export type SourceAuthMode = "shared-key" | "token" | "none";

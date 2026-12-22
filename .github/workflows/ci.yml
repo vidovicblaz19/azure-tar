@@ -56,6 +56,8 @@ jobs:
       - run: npm run test:types
       - name: Check committed dist is up to date
         run: git diff --exit-code -- dist/
+      - name: Check package contents
+        run: npm pack --dry-run
 
   integration:
     runs-on: ubuntu-latest

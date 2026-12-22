@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeContainer } from './fake-azure.js';
 import { createTar } from '../src/index.js';
+import { runArchive } from '../src/pipeline.js';
 import { resolveConfig } from '../src/config.js';
 import { buildBlockPlan } from '../src/planner.js';
 import {
@@ -10,10 +11,15 @@ import {
   MAX_COMMITTED_BLOCKS,
   MAX_UNCOMMITTED_BLOCKS,
 } from '../src/limits.js';
-import { encodeHeader, encodeLongLinkHeader, pad512 } from '../src/tar.js';
 import { TarAzureError, ErrCode } from '../src/errors.js';
+import {
+  FIXED_MTIME,
+  asContainer,
+  expectedArchive,
+  readTarSize,
+  seedBlobs as seed,
+} from './helpers.js';
 
-const FIXED_MTIME = new Date('2026-01-02T03:04:05Z');
 const GIB = 1024 ** 3;
 
 /**
@@ -22,58 +28,6 @@ const GIB = 1024 ** 3;
  * @property {Buffer} content
  * @property {Date} [mtime]
  */
-
-/**
- * @param {FakeContainer} container
- * @returns {any}
- */
-function asContainer(container) {
-  return container;
-}
-
-/**
- * @param {TestEntry[]} entries
- * @returns {Buffer}
- */
-function expectedArchive(entries) {
-  /** @type {Buffer[]} */
-  const parts = [];
-  for (const entry of entries) {
-    const mtime = entry.mtime ?? FIXED_MTIME;
-    const nameBytes = Buffer.byteLength(entry.name, 'utf8');
-    if (nameBytes >= 100) {
-      parts.push(encodeLongLinkHeader(entry.name));
-      const bodyLen = pad512(nameBytes + 1);
-      const body = Buffer.alloc(bodyLen);
-      body.write(entry.name + '\0', 0, 'utf8');
-      parts.push(body);
-    }
-    parts.push(
-      encodeHeader({
-        name: entry.name,
-        size: entry.content.length,
-        mtime,
-      }),
-    );
-    parts.push(entry.content);
-    const padLen = pad512(entry.content.length) - entry.content.length || 0;
-    if (padLen > 0) parts.push(Buffer.alloc(padLen));
-  }
-  parts.push(Buffer.alloc(1024));
-  return Buffer.concat(parts);
-}
-
-/**
- * @param {FakeContainer} container
- * @param {TestEntry[]} entries
- */
-function seed(container, entries) {
-  for (const entry of entries) {
-    container.setBlob(entry.name, entry.content, {
-      lastModified: entry.mtime ?? FIXED_MTIME,
-    });
-  }
-}
 
 /**
  * @param {FakeContainer} container
@@ -101,24 +55,6 @@ function workBlobs(container) {
   );
 }
 
-/**
- * @param {Buffer} header
- * @returns {number}
- */
-function readSize(header) {
-  if (header[124] === 0x80) {
-    let size = 0;
-    for (let i = 125; i < 136; i++) size = size * 256 + header[i];
-    return size;
-  }
-  const octal = header
-    .subarray(124, 136)
-    .toString('utf8')
-    .replace(/\0.*$/, '')
-    .trim();
-  return parseInt(octal, 8);
-}
-
 describe('Azure block limits', () => {
   it('exposes documented block-size and block-count limits', () => {
     assert.equal(DEFAULT_BLOCK_SIZE, 256 * 1024 * 1024);
@@ -132,16 +68,16 @@ describe('Azure block limits', () => {
     const cfg = configFor(container, { files: [] });
 
     await assert.rejects(
-      createTar(cfg, { maxBlocksPerCommit: 1 }),
+      runArchive(cfg, { maxBlocksPerCommit: 1 }),
       RangeError,
     );
     await assert.rejects(
-      createTar(cfg, { maxBlocksPerCommit: MAX_COMMITTED_BLOCKS + 1 }),
+      runArchive(cfg, { maxBlocksPerCommit: MAX_COMMITTED_BLOCKS + 1 }),
       RangeError,
     );
-    await assert.rejects(createTar(cfg, { pageSize: 0 }), RangeError);
+    await assert.rejects(runArchive(cfg, { pageSize: 0 }), RangeError);
     await assert.rejects(
-      createTar(cfg, { maxLocalBlockSize: 0 }),
+      runArchive(cfg, { maxLocalBlockSize: 0 }),
       RangeError,
     );
   });
@@ -161,7 +97,7 @@ describe('segment staging', () => {
       targetKey: 'output.tar',
     });
 
-    const result = await createTar(cfg, {
+    const result = await runArchive(cfg, {
       maxBlocksPerCommit: 4,
       runToken: 'segtest',
     });
@@ -196,7 +132,7 @@ describe('segment staging', () => {
       targetKey: 'output.tar',
     });
 
-    await createTar(cfg, {
+    await runArchive(cfg, {
       maxBlocksPerCommit: 2,
       runToken: 'tree',
     });
@@ -232,7 +168,7 @@ describe('segment staging', () => {
       blockSize: 4,
     });
 
-    await createTar(cfg, {
+    await runArchive(cfg, {
       maxBlocksPerCommit: 2,
       runToken: 'split',
     });
@@ -256,7 +192,7 @@ describe('segment staging', () => {
     assert.ok(header && header.kind === 'local');
     if (header && header.kind === 'local') {
       assert.equal(header.bytes[124], 0x80);
-      assert.equal(readSize(header.bytes), 8 * GIB);
+      assert.equal(readTarSize(header.bytes), 8 * GIB);
     }
     const copies = plan.filter((block) => block.kind === 'copy');
     assert.equal(copies.length, 16);
@@ -303,7 +239,7 @@ describe('lowMemory paging and cleanup', () => {
       targetKey: 'output.tar',
       lowMemory: true,
     });
-    await createTar(cfg, { pageSize: 2, runToken: 'paged' });
+    await runArchive(cfg, { pageSize: 2, runToken: 'paged' });
 
     const pagedBytes = pagedContainer.blobs.get('output.tar');
     assert.ok(pagedBytes);
@@ -345,7 +281,7 @@ describe('lowMemory paging and cleanup', () => {
     });
 
     await assert.rejects(
-      createTar(cfg, { pageSize: 1, runToken: 'fail' }),
+      runArchive(cfg, { pageSize: 1, runToken: 'fail' }),
       /segment commit failed/,
     );
 
@@ -359,6 +295,25 @@ describe('lowMemory paging and cleanup', () => {
     );
     assert.deepEqual(workBlobs(container), []);
     assert.equal(container.downloadCalls.length, 0);
+  });
+
+  it('bounds cleanup delete concurrency across hierarchy levels', async () => {
+    const container = new FakeContainer();
+    const entries = Array.from({ length: 20 }, (_, i) => ({
+      name: `cleanup-${i}.txt`,
+      content: Buffer.from('x'),
+    }));
+    seed(container, entries);
+    const cfg = configFor(container, {
+      files: entries.map((entry) => entry.name),
+      targetKey: 'output.tar',
+    });
+
+    await runArchive(cfg, { maxBlocksPerCommit: 2, runToken: 'cleanlimit' });
+
+    assert.ok(container.maxDeleteInFlight <= 8);
+    assert.ok(container.maxDeleteInFlight > 1);
+    assert.deepEqual(workBlobs(container), []);
   });
 
   it('cleans segment blobs when final target commit fails', async () => {
@@ -377,7 +332,7 @@ describe('lowMemory paging and cleanup', () => {
     });
 
     await assert.rejects(
-      createTar(cfg, { maxBlocksPerCommit: 2, runToken: 'tgtfail' }),
+      runArchive(cfg, { maxBlocksPerCommit: 2, runToken: 'tgtfail' }),
       /target commit failed/,
     );
 

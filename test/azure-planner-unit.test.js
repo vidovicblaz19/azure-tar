@@ -7,15 +7,19 @@ import {
   makeBlockId,
   MAX_LOCAL_BLOCK_SIZE,
 } from '../src/planner.js';
+import { MAX_BLOCK_BLOB_BYTES } from '../src/limits.js';
+import { TarAzureError, ErrCode } from '../src/errors.js';
 import {
   commitBlocks,
   stageLocalBlock,
   stageSourceRange,
 } from '../src/azure.js';
-import { encodeHeader, encodeLongLinkHeader, pad512 } from '../src/tar.js';
 import { mapLimit } from '../src/concurrency.js';
-
-const FIXED_MTIME = new Date('2026-01-02T03:04:05Z');
+import {
+  FIXED_MTIME,
+  asContainer,
+  expectedArchive,
+} from './helpers.js';
 
 /**
  * @typedef {object} TestEntry
@@ -23,14 +27,6 @@ const FIXED_MTIME = new Date('2026-01-02T03:04:05Z');
  * @property {Buffer} content
  * @property {Date} [mtime]
  */
-
-/**
- * @param {FakeContainer} container
- * @returns {any}
- */
-function asContainer(container) {
-  return container;
-}
 
 /**
  * @param {FakeContainer} container
@@ -46,45 +42,6 @@ function entriesToFiles(container, entries) {
       updated: entry.mtime ?? FIXED_MTIME,
     };
   });
-}
-
-/**
- * Independently assemble the expected tar archive bytes.
- *
- * @param {TestEntry[]} entries
- * @returns {Buffer}
- */
-function expectedArchive(entries) {
-  /** @type {Buffer[]} */
-  const parts = [];
-
-  for (const entry of entries) {
-    const updated = entry.mtime ?? FIXED_MTIME;
-    const nameBytes = Buffer.byteLength(entry.name, 'utf8');
-
-    if (nameBytes >= 100) {
-      parts.push(encodeLongLinkHeader(entry.name));
-      const bodyLen = pad512(nameBytes + 1);
-      const body = Buffer.alloc(bodyLen);
-      body.write(entry.name + '\0', 0, 'utf8');
-      parts.push(body);
-    }
-
-    parts.push(
-      encodeHeader({
-        name: entry.name,
-        size: entry.content.length,
-        mtime: updated,
-      }),
-    );
-    parts.push(entry.content);
-
-    const padLen = pad512(entry.content.length) - entry.content.length || 0;
-    if (padLen > 0) parts.push(Buffer.alloc(padLen));
-  }
-
-  parts.push(Buffer.alloc(1024));
-  return Buffer.concat(parts);
 }
 
 /**
@@ -293,6 +250,33 @@ describe('buildBlockPlan', () => {
       () => buildBlockPlan([], { maxLocalBlockSize: 0 }),
       RangeError,
     );
+  });
+
+  it('rejects archive sizes above the Azure block blob limit before planning blocks', () => {
+    assert.throws(
+      () =>
+        buildBlockPlan([
+          {
+            name: 'too-large.bin',
+            size: MAX_BLOCK_BLOB_BYTES + 1,
+            updated: FIXED_MTIME,
+          },
+        ]),
+      (err) =>
+        err instanceof TarAzureError &&
+        err.code === ErrCode.FILE_TOO_LARGE &&
+        err.detail.maxArchiveBytes === MAX_BLOCK_BLOB_BYTES,
+    );
+  });
+
+  it('rejects negative or unsafe entry sizes', () => {
+    for (const size of [-1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      assert.throws(
+        () => buildBlockPlan([{ name: 'bad.bin', size, updated: FIXED_MTIME }]),
+        (err) =>
+          err instanceof TarAzureError && err.code === ErrCode.INVALID_SIZE,
+      );
+    }
   });
 });
 

@@ -9,3 +9,9 @@ export const MAX_COMMITTED_BLOCKS = 50_000;
 
 /** Maximum number of uncommitted blocks per block blob. */
 export const MAX_UNCOMMITTED_BLOCKS = 100_000;
+
+/** Conservative upper bound for a block blob: max blocks × max block size (~190.7 TiB). */
+export const MAX_BLOCK_BLOB_BYTES = MAX_COMMITTED_BLOCKS * MAX_BLOCK_SIZE;
+
+/** Default lifetime for shared-key source copy SAS URLs (1 hour). */
+export const DEFAULT_SOURCE_SAS_TTL_MS = 60 * 60 * 1000;

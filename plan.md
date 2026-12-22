@@ -366,10 +366,10 @@ Each phase should be reviewable and leave the repo in a testable state. Do not s
 
 ### Phase 0 — Confirm plan and decisions (review gate)
 
-- [ ] Confirm package name `azure-tar`, version `0.1.0`, Node `>=22`, and API option names (`container`, `targetKey`, `concurrency.copies`, result shape).
-- [ ] Confirm same-container scope for initial implementation and auth strategy expectations.
-- [ ] Confirm `padPrefix` removal and local coalesced block strategy.
-- [ ] Confirm Azurite image pin `3.38.0`.
+- [x] Confirm package name `azure-tar`, version `0.1.0`, Node `>=22`, and API option names (`container`, `targetKey`, `concurrency.copies`, result shape).
+- [x] Confirm same-container scope for initial implementation and auth strategy expectations.
+- [x] Confirm `padPrefix` removal and local coalesced block strategy.
+- [x] Confirm Azurite image pin `3.38.0`.
 
 **Gate:** decisions accepted; no code changes yet.
 
@@ -377,12 +377,12 @@ Each phase should be reviewable and leave the repo in a testable state. Do not s
 
 ### Phase 1 — Repository identity and package baseline
 
-- [ ] Rename `package.json`: `azure-tar`, version `0.1.0`, description, engines `>=22`, keywords, repository/bugs URLs.
-- [ ] Replace dependencies: remove `@google-cloud/storage`; add `@azure/storage-blob` `^12.34.0` to peer + dev; regenerate `package-lock.json`.
-- [ ] Update `.nvmrc` decision/Node version; update `.gitignore` for Azure sandbox secret file.
-- [ ] Reset `CHANGELOG.md` to `azure-tar` 0.1.0 skeleton.
-- [ ] Remove no-longer-applicable GCS scripts/jobs references in package metadata.
-- [ ] Ensure `npm install` succeeds from clean state.
+- [x] Rename `package.json`: `azure-tar`, version `0.1.0`, description, engines `>=22`, keywords, repository/bugs URLs.
+- [x] Replace dependencies: remove `@google-cloud/storage`; add `@azure/storage-blob` `^12.34.0` to peer + dev; regenerate `package-lock.json`.
+- [x] Update `.nvmrc` decision/Node version; update `.gitignore` for Azure sandbox secret file.
+- [x] Reset `CHANGELOG.md` to `azure-tar` 0.1.0 skeleton.
+- [x] Remove no-longer-applicable GCS scripts/jobs references in package metadata.
+- [x] Ensure `npm install` succeeds from clean state.
 
 **Gate:** `npm ci` works; package metadata has no `gcs-tar`/Google references; lockfile clean.
 
@@ -390,15 +390,15 @@ Each phase should be reviewable and leave the repo in a testable state. Do not s
 
 ### Phase 2 — Azurite test infrastructure and Docker Compose
 
-- [ ] Replace `docker-compose.yml` with pinned Azurite Blob service (port 10000, ephemeral data/tmpfs, healthcheck/wait guidance).
-- [ ] Rewrite `test/setup.js` to export Azure service/container test helpers using `@azure/storage-blob`:
+- [x] Replace `docker-compose.yml` with pinned Azurite Blob service (port 10000, ephemeral data/tmpfs, healthcheck/wait guidance).
+- [x] Rewrite `test/setup.js` to export Azure service/container test helpers using `@azure/storage-blob`:
   - connection-string/shared-key client for Azurite,
   - create/delete container and blobs,
   - upload/download helpers,
   - cleanup helpers.
-- [ ] Add an infrastructure smoke test (or adapt a temporary test) proving upload/download/list/container creation works against Azurite.
-- [ ] Update `.github/workflows/ci.yml` integration job and `.github/workflows/publish.yml` integration job to start/wait/stop Azurite instead of fake-gcs-server; remove GCS peer matrix/version install steps; update Node matrices to 22/24/26.
-- [ ] Verify Azurite starts locally via `docker compose up -d` and wait loop succeeds.
+- [x] Add an infrastructure smoke test (or adapt a temporary test) proving upload/download/list/container creation works against Azurite.
+- [x] Update `.github/workflows/ci.yml` integration job and `.github/workflows/publish.yml` integration job to start/wait/stop Azurite instead of fake-gcs-server; remove GCS peer matrix/version install steps; update Node matrices to 22/24/26.
+- [x] Verify Azurite starts locally via `docker compose up -d` and wait loop succeeds.
 
 **Gate:** local + CI-style Azurite startup works; a test can create container, upload/download a blob via test setup. No Azure implementation yet.
 
@@ -406,12 +406,12 @@ Each phase should be reviewable and leave the repo in a testable state. Do not s
 
 ### Phase 3 — Rename core config/errors/types and remove GCS concepts
 
-- [ ] Rename `TarGcsError` -> `TarAzureError`; update messages/naming.
-- [ ] Rename `TarGcsConfig` -> `TarAzureConfig`; replace `bucket` with `container`; remove `padPrefix`; default `workPrefix: "tmp/azure-tar/"`; rename concurrency phase `compose` -> `copies` (update validation + types).
-- [ ] Decide optional `blockSize` config value (if exposed) and validate as positive integer; document internal default (e.g. 256 MiB).
-- [ ] Update `src/tar.js`, `src/concurrency.js`, `src/config.js`, `src/errors.js`, `src/index.js`, JSDoc typedefs, and `dist` source references to Azure naming; remove GCS-specific files/imports.
-- [ ] Rewrite `test/tar-unit.test.js` validation/config tests and `test/concurrency-unit.test.js` for Azure names; keep tar encoding/LongLink/large-file-size tests.
-- [ ] Delete `src/pad.js` and remove its imports; preserve no references to GCS/padPrefix.
+- [x] Rename `TarGcsError` -> `TarAzureError`; update messages/naming.
+- [x] Rename `TarGcsConfig` -> `TarAzureConfig`; replace `bucket` with `container`; remove `padPrefix`; default `workPrefix: "tmp/azure-tar/"`; rename concurrency phase `compose` -> `copies` (update validation + types).
+- [x] Decide optional `blockSize` config value (exposed, default 256 MiB, max 4,000 MiB) and validate as positive integer; document internal default.
+- [x] Update `src/tar.js`, `src/concurrency.js`, `src/config.js`, `src/errors.js`, `src/index.js`, JSDoc typedefs, and `dist` source references to Azure naming; remove GCS-specific files/imports.
+- [x] Rewrite `test/tar-unit.test.js` validation/config tests and `test/concurrency-unit.test.js` for Azure names; keep tar encoding/LongLink/large-file-size tests.
+- [x] Delete `src/pad.js` and remove its imports; preserve no references to GCS/padPrefix.
 
 **Gate:** `npm run typecheck`, `npm run test:unit` (core tests) pass with no GCS strings in `src/`; config validation tests cover all invalid inputs.
 
@@ -419,26 +419,28 @@ Each phase should be reviewable and leave the repo in a testable state. Do not s
 
 ### Phase 4 — Azure client adapter, metadata resolution, source auth spike
 
-- [ ] Replace `src/gcs.js` with `src/azure.js` (or rewrite it) wrapping `ContainerClient`/`BlobClient`/`BlockBlobClient`.
-- [ ] Implement `resolveFiles` and `resolveFilesPaged` with `getProperties()`, bounded metadata concurrency, `size`/`mtime` spec semantics, ETag/version info.
-- [ ] Implement source URL/auth strategy helper and test against Azurite:
+- [x] Replace `src/gcs.js` with `src/azure.js` (or rewrite it) wrapping `ContainerClient`/`BlobClient`/`BlockBlobClient`.
+- [x] Implement `resolveFiles` and `resolveFilesPaged` with `getProperties()`, bounded metadata concurrency, `size`/`mtime` spec semantics, ETag/version info.
+- [x] Implement source URL/auth strategy helper and test against Azurite:
   - same-container SharedKey/SAS flow; verify `stageBlockFromURL` works in Azurite,
   - test Entra/TokenCredential path or explicitly document/implement source SAS callback for later,
   - ensure no secrets in errors/logs.
-- [ ] Create `FakeContainer` / `FakeBlob` unit test doubles supporting `getBlockBlobClient`, `getBlobClient`, `getProperties`, `stageBlock`, `stageBlockFromURL`, `commitBlockList`, `deleteIfExists`.
-- [ ] Add unit tests for metadata resolution, paging, concurrency, validation errors, missing blob properties, and result metadata extraction helper.
+- [x] Create `FakeContainer` / `FakeBlob` unit test doubles supporting `getBlockBlobClient`, `getBlobClient`, `getProperties`, `stageBlock`, `stageBlockFromURL`, `commitBlockList`, `deleteIfExists`.
+- [x] Add unit tests for metadata resolution, paging, concurrency, validation errors, missing blob properties, and result metadata extraction helper.
 
 **Gate:** unit tests pass with fake Azure client; metadata integration test passes against Azurite. Auth/source URL behavior is documented and proven in emulator.
+
+**Auth spike findings:** `ContainerClient.credential` is public. Shared-key clients generate a short-lived read SAS via `BlobClient.generateSasUrl` (1 hour default); `stageBlockFromURL` + `commitBlockList` with that URL is proven against Azurite. TokenCredential clients acquire a storage token with `StorageOAuthScopes` and pass it as Bearer `sourceAuthorization` (unit-tested; Azurite has no Entra auth). Public/anonymous clients use the blob URL unchanged. SDK errors observed in the spike do not include the source SAS in their message or request URL, and this module never logs tokens/URLs. No callback option is needed for same-container auth in 0.1.0; cross-account source URL/auth remains a future extension.
 
 ---
 
 ### Phase 5 — Block planner and local block staging
 
-- [ ] Implement plan segment model (`local` vs `copy`), tar header/LongLink/pad/end-block generation, local byte coalescing, fixed-width block ID allocation.
-- [ ] Implement `stageBlock` for local blocks and `commitBlockList` for the assembled ordered block list with transactional checksum option when `validation` enabled.
-- [ ] Implement empty archive path and 1024 byte end-block behavior.
-- [ ] Remove GCS `ensureBasePads`/pad objects logic; use local zeros/coalescing (or staged pad block reuse if chosen and tested).
-- [ ] Unit tests on fake container:
+- [x] Implement plan segment model (`local` vs `copy`), tar header/LongLink/pad/end-block generation, local byte coalescing, fixed-width block ID allocation.
+- [x] Implement `stageBlock` for local blocks and `commitBlockList` for the assembled ordered block list with transactional checksum option when `validation` enabled.
+- [x] Implement empty archive path and 1024 byte end-block behavior.
+- [x] Remove GCS `ensureBasePads`/pad objects logic; use local zeros/coalescing (or staged pad block reuse if chosen and tested).
+- [x] Unit tests on fake container:
   - exact expected tar bytes for single file, two sizes, empty, long names (80/99/100/200), multibyte names, duplicate names/entries;
   - block IDs same length/base64; commit order preserved despite concurrent stage completion;
   - validation/MD5 options called appropriately.
@@ -449,9 +451,9 @@ Each phase should be reviewable and leave the repo in a testable state. Do not s
 
 ### Phase 6 — Server-side source range staging and integration parity
 
-- [ ] Implement `stageBlockFromURL` source copy blocks with range splitting at configured block size, source URL/auth, source ETag/version pinning where available.
-- [ ] Wire `processPage`/`createTar` end-to-end: metadata -> plan -> stage locals + copies bounded by `concurrency.uploads`/`copies` -> commit target -> get result metadata.
-- [ ] Rewrite `test/create-tar.test.js` for Azure and verify parity cases:
+- [x] Implement `stageBlockFromURL` source copy blocks with range splitting at configured block size, source URL/auth, source ETag/version pinning where available.
+- [x] Wire `processPage`/`createTar` end-to-end: metadata -> plan -> stage locals + copies bounded by `concurrency.uploads`/`copies` -> commit target -> get result metadata.
+- [x] Rewrite `test/create-tar.test.js` for Azure and verify parity cases:
   - empty archive
   - single file
   - two files different sizes
@@ -460,54 +462,64 @@ Each phase should be reviewable and leave the repo in a testable state. Do not s
   - 5 MB file
   - long/multibyte/very-long/duplicate names
   - cleanup after run
-- [ ] Ensure integration tests read back target and verify bytes (tar header checksum/content/end blocks) and optionally run `tar -tf` if available.
-- [ ] Add failure case tests: source copy failure, commit failure, cleanup behavior.
+- [x] Ensure integration tests read back target and verify bytes (tar header checksum/content/end blocks) and optionally run `tar -tf` if available.
+- [x] Add failure case tests: source copy failure, commit failure, cleanup behavior.
 
 **Gate:** all GCS-parity integration cases pass against Azurite; source data is never downloaded by the client in production code path (assert via fake tests/API calls).
+
+**Implementation note:** Source copies pin `versionId` in the source URL when Azure returns it; `@azure/storage-blob` 12.34 does not expose source `If-Match` conditions on `stageBlockFromURL`, so ETag is retained in metadata but not sent as a copy condition. `sourceContentMD5` is sent only when the copy block covers the whole blob. The `lowMemory` paged/segment path is implemented in Phase 7.
 
 ---
 
 ### Phase 7 — Block limits, large files, segments, and lowMemory
 
-- [ ] Enforce block count/size limits with clear internal constants and validation:
+- [x] Enforce block count/size limits with clear internal constants and validation:
   - target max 50,000 committed blocks; max 100,000 uncommitted; block max 4,000 MiB current service version; safe default copy block size (e.g. 256 MiB).
-- [ ] Implement intermediate segment blob tree under `workPrefix` when block count exceeds target; final commit references segment ranges.
-- [ ] Implement `lowMemory` paged metadata + segment commit/stitch path; ensure normal and lowMemory produce identical tar bytes.
-- [ ] Implement cleanup of all segment blobs (known keys, best-effort; no list permission assumption) and document uncommitted block GC/partial target behavior.
-- [ ] Unit/planner tests with injectable small limits/fake blocks:
+- [x] Implement intermediate segment blob tree under `workPrefix` when block count exceeds target; final commit references segment ranges.
+- [x] Implement `lowMemory` paged metadata + segment commit/stitch path; ensure normal and lowMemory produce identical tar bytes.
+- [x] Implement cleanup of all segment blobs (known keys, best-effort; no list permission assumption) and document uncommitted block GC/partial target behavior.
+- [x] Unit/planner tests with injectable small limits/fake blocks:
   - crossing 50,000 committed block boundary forces segment staging;
   - >50k segments/hierarchy;
   - source blob > copy block size splits ranges;
   - large entry size (`largeFileSupport` true/false) header encoding;
   - cleanup on failure/lowMemory.
-- [ ] Keep Azurite integration sizes under emulator limits (~2 GiB); large >8 GiB covered by unit/planner fakes.
+- [x] Keep Azurite integration sizes under emulator limits (~2 GiB); large >8 GiB covered by unit/planner fakes.
 
 **Gate:** forced-limit fake tests reconstruct exact tar bytes across segment boundaries; unit tests cover large files and cleanup; no unbounded block-list memory growth.
+
+**Cleanup / uncommitted-block behavior:** All segment blob keys are tracked as they are created and deleted best-effort with `deleteIfExists` on success and failure (no blob-list permission needed). Uncommitted blocks from a failed stage/commit are left to Azure's eventual garbage collection; the target blob is untouched until `commitBlockList` succeeds. If commit fails and the target did not exist beforehand, the target is best-effort deleted; a pre-existing target is never deleted.
 
 ---
 
 ### Phase 8 — Concurrency, validation, errors, and edge-case hardening
 
-- [ ] Finalize `mapLimit` phase wiring: metadata, uploads (local stageBlock), copies (stageBlockFromURL), commit; verify max in-flight counts with fakes.
-- [ ] Implement `validation` details and document exactly which checksums Azure supports/returns; test failure on checksum mismatch where possible.
-- [ ] Ensure error taxonomy: `TarAzureError` for invalid config/size/too-large/internal; Azure SDK errors propagate unwrapped; staged/commit failures cleanup best effort; messages Azure-specific.
-- [ ] Verify overwrite behavior (existing target), existing target failure cleanup safety, lease/conditional headers if relevant, archive-tier source error passthrough.
-- [ ] Test edge cases: zero-byte source, duplicate blob names in `files`, source names with Unicode, trailing slash names if valid, missing target container, invalid config combinations.
-- [ ] Review no leftover GCS names (`Gcs`, `bucket`, `padPrefix`, `compose`, `fake-gcs`, `gcs-tar`) in source/tests/README metadata (historical note in CHANGELOG allowed only if intentionally stated).
+- [x] Finalize `mapLimit` phase wiring: metadata, uploads (local stageBlock), copies (stageBlockFromURL), commit; verify max in-flight counts with fakes.
+- [x] Implement `validation` details and document exactly which checksums Azure supports/returns; test failure on checksum mismatch where possible.
+- [x] Ensure error taxonomy: `TarAzureError` for invalid config/size/too-large/internal; Azure SDK errors propagate unwrapped; staged/commit failures cleanup best effort; messages Azure-specific.
+- [x] Verify overwrite behavior (existing target), existing target failure cleanup safety, lease/conditional headers if relevant, archive-tier source error passthrough.
+- [x] Test edge cases: zero-byte source, duplicate blob names in `files`, source names with Unicode, trailing slash names if valid, missing target container, invalid config combinations.
+- [x] Review no leftover GCS names (`Gcs`, `bucket`, `padPrefix`, `compose`, `fake-gcs`, `gcs-tar`) in source/tests/README metadata (historical note in CHANGELOG allowed only if intentionally stated).
 
 **Gate:** all unit + integration tests green; code review checklist for error/cleanup/concurrency behavior complete.
+
+**Phase 8 notes:**
+- Concurrency is bounded per phase (`metadata`, `uploads`, `copies`); local and copy staging share a first-failure flag so neither phase dispatches new blocks after the first staging failure, while in-flight requests settle before rejection.
+- `validation: true` sends `transactionalContentMD5` for local staged blocks and `sourceContentMD5` for full-blob source copies when Azure exposes `contentMD5`. Partial source ranges cannot use the blob-level MD5. Azure supports CRC64 options (`transactionalContentCrc64`/`sourceContentCrc64`) but the library does not calculate CRC64. `Get Blob Properties` only returns `contentMD5` when the blob was stored with one; checksum enforcement for mismatches was verified against Azurite.
+- `TarAzureError` covers config/size/too-large/internal/auth-token errors; Azure SDK `RestError`s propagate by identity after best-effort cleanup. Lease/conditional headers are not exposed in 0.1.0; overwrite/lease failures surface as SDK errors.
+- Source and test directories contain no GCS/pad/compose terminology; README/sandbox rewrite remains in Phase 9.
 
 ---
 
 ### Phase 9 — TypeScript declarations, README, CHANGELOG, sandbox polish
 
-- [ ] Build `dist/` with updated JSDoc; verify `dist/index.d.ts`, `dist/config.d.ts`, `dist/azure.d.ts`, `dist/errors.d.ts`, `dist/tar.d.ts`, `dist/concurrency.d.ts`.
-- [ ] Rewrite `test/types/smoke.ts` for `azure-tar` + `@azure/storage-blob` (`ContainerClient`) + `TarResult`, `TarAzureConfig`, `TarConcurrency`, `TarAzureError`, `ErrCode`.
-- [ ] Full README rewrite per section 4.7: install, quick start, diagram, API options, file specs/validation, low-memory, concurrency, large files, errors, Azure operational limits/permissions/cleanup, TypeScript, development/Azurite, sandbox env.
-- [ ] Write `CHANGELOG.md` `0.1.0` entry summarizing all implemented Azure features, limits, and changes from GCS baseline.
-- [ ] Update `sandbox/package.json` and `sandbox/test.js` for Azure SDK/connection string/DefaultAzureCredential and Azure output/delete instructions.
-- [ ] Verify `npm pack --dry-run` contents only include intended package files.
-- [ ] Review `plan.md` checked items/status.
+- [x] Build `dist/` with updated JSDoc; verify `dist/index.d.ts`, `dist/config.d.ts`, `dist/azure.d.ts`, `dist/errors.d.ts`, `dist/tar.d.ts`, `dist/concurrency.d.ts`.
+- [x] Rewrite `test/types/smoke.ts` for `azure-tar` + `@azure/storage-blob` (`ContainerClient`) + `TarResult`, `TarAzureConfig`, `TarConcurrency`, `TarAzureError`, `ErrCode`.
+- [x] Full README rewrite per section 4.7: install, quick start, diagram, API options, file specs/validation, low-memory, concurrency, large files, errors, Azure operational limits/permissions/cleanup, TypeScript, development/Azurite, sandbox env.
+- [x] Write `CHANGELOG.md` `0.1.0` entry summarizing all implemented Azure features, limits, and changes from GCS baseline.
+- [x] Update `sandbox/package.json` and `sandbox/test.js` for Azure SDK/connection string/DefaultAzureCredential and Azure output/delete instructions.
+- [x] Verify `npm pack --dry-run` contents only include intended package files.
+- [x] Review `plan.md` checked items/status.
 
 **Gate:** `npm run build`, `npm run test:types`, `npm pack --dry-run` pass; README and sandbox contain no stale GCS instructions; types smoke test compiles against packed declarations.
 
@@ -515,29 +527,33 @@ Each phase should be reviewable and leave the repo in a testable state. Do not s
 
 ### Phase 10 — CI/publish verification, final release hardening, and tag
 
-- [ ] Update `.github/workflows/ci.yml`:
+- [x] Update `.github/workflows/ci.yml`:
   - unit matrix Node 22/24/26
   - typecheck
   - build + types + committed `dist` diff check
   - integration with pinned Azurite, wait/cleanup
   - no GCS peer matrix
-- [ ] Update `.github/workflows/publish.yml`:
+- [x] Update `.github/workflows/publish.yml`:
   - remove GCS peer jobs/matrix
   - integration with Azurite
   - verify tag matches `azure-tar` version, npm stage publish summary/URL updated
   - prerelease `next` dist-tag still works
-- [ ] Run full local verification equivalent:
+- [x] Run full local verification equivalent:
   - `npm run typecheck`
   - `npm run test:unit`
   - `npm run test:integration` with Azurite
   - `npm run build`
   - `npm run test:types`
-  - `git diff --exit-code -- dist/`
-- [ ] Confirm docker-compose local flow and sandbox smoke test work.
-- [ ] Review `git status`, README, CHANGELOG, package/lock versions, and workflows.
+  - `git diff --exit-code -- dist/` (verified build output stable; CI check passes once updated `dist/` is committed)
+- [x] Confirm docker-compose local flow and sandbox smoke test work.
+- [x] Review `git status`, README, CHANGELOG, package/lock versions, and workflows.
 - [ ] Tag/release `v0.1.0` after review (separate release action).
 
 **Gate:** all CI-equivalent checks green locally; workflow YAML parses; no untracked/unintended GCS artifacts; release checklist complete.
+
+**Phase 10 hardening note:** Sandbox smoke testing surfaced that `instanceof StorageSharedKeyCredential` fails when a consumer resolves a duplicate copy of `@azure/storage-blob` (as with `file:` links), causing source SAS generation to be skipped. Shared-key detection now also checks the credential shape (`accountName` + `computeHMACSHA256`) so SAS URLs are generated across SDK copies; covered by a unit test and verified via the sandbox smoke test. The redundant `src/archive.js` layer was folded directly into the public orchestration in `src/index.js`. README/sandbox now document and template the Azure lifecycle-management policy required for crash-safe cleanup of orphaned segment blobs (runtime `finally` cleanup is best-effort only).
+
+**Post-release hardening implemented from report:** target blobs are never deleted on commit failure; segment cleanup is bounded and eagerly deletes lower hierarchy levels; archive size is checked before block expansion; run tokens use `crypto.randomUUID()`; source auth tokens/SAS URLs are cached, shared and refreshed near expiry (`sourceSasTtlMs` added); optional `AbortSignal` cancellation (`signal`) is threaded through metadata, staging, copy, commit and metadata result calls; config validates container shape, booleans, non-empty `workPrefix`, `sourceSasTtlMs`, and signal; internal orchestration now lives in `pipeline.js` + `staging.js` + `segments.js`, keeping `index.js` public declarations clean.
 
 ---
 

@@ -34,10 +34,10 @@ export class TarAzureError extends Error {
  *
  * @type {Readonly<ErrCodeMap>}
  */
-export const ErrCode = {
+export const ErrCode = Object.freeze({
   INVALID_CONFIG: 'ERR_INVALID_CONFIG',
   FILE_TOO_LARGE: 'ERR_FILE_TOO_LARGE',
   INVALID_SIZE: 'ERR_INVALID_SIZE',
-};
+});
 
 /** @typedef {ErrCodeMap[keyof ErrCodeMap]} ErrCodeValue */
