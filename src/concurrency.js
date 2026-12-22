@@ -7,9 +7,6 @@ export const UPLOADS_CONCURRENCY = 8;
 /** Maximum concurrent server-side source copies per createTar run. */
 export const COPIES_CONCURRENCY = 8;
 
-/** Maximum concurrent segment-blob deletions during cleanup. */
-export const CLEANUP_CONCURRENCY = 8;
-
 /** Default per-phase concurrency caps. */
 export const DEFAULT_CONCURRENCY = Object.freeze({
   metadata: METADATA_CONCURRENCY,

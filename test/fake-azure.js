@@ -246,21 +246,11 @@ export class FakeBlobClient {
   }
 
   async deleteIfExists() {
-    this.container.deleteInFlight++;
-    this.container.maxDeleteInFlight = Math.max(
-      this.container.maxDeleteInFlight,
-      this.container.deleteInFlight,
-    );
-    await new Promise((resolve) => setImmediate(resolve));
-    try {
-      const existedBlob = this.container.blobs.delete(this.name);
-      const existedStaged = this.container.stagedBlocks.delete(this.name);
-      this.container.properties.delete(this.name);
-      this.container.deleteCalls.push(this.name);
-      return { succeeded: existedBlob || existedStaged };
-    } finally {
-      this.container.deleteInFlight--;
-    }
+    const existedBlob = this.container.blobs.delete(this.name);
+    const existedStaged = this.container.stagedBlocks.delete(this.name);
+    this.container.properties.delete(this.name);
+    this.container.deleteCalls.push(this.name);
+    return { succeeded: existedBlob || existedStaged };
   }
 }
 
@@ -294,8 +284,6 @@ export class FakeContainer {
     this.blockDelays = new Map();
     /** @type {FakeFailureHooks} */
     this.failureHooks = {};
-    this.deleteInFlight = 0;
-    this.maxDeleteInFlight = 0;
     this.updated = new Date('2026-01-01T00:00:00Z');
     /** @type {Record<FakePhase, number>} */
     this.inFlight = { metadata: 0, uploads: 0, copies: 0 };

@@ -4,13 +4,11 @@ import { createHash } from 'node:crypto';
 import {
   container,
   createContainer,
-  deleteBlob,
   deleteBlobsWithPrefix,
   downloadBlob,
   uploadBlob,
 } from './setup.js';
 import {
-  deleteBlobIfExists,
   getResultMeta,
   getSourceCopyAccess,
   resolveFiles,
@@ -158,12 +156,4 @@ describe('Azure adapter integration (Azurite)', () => {
     assert.deepEqual(await downloadBlob(dest), content);
   });
 
-  it('deletes blobs with deleteIfExists against Azurite', async () => {
-    const name = 'azure/delete/me.txt';
-    await uploadBlob(name, 'x');
-
-    assert.equal(await deleteBlobIfExists(container, name), true);
-    assert.equal(await deleteBlobIfExists(container, name), false);
-    await deleteBlob(name);
-  });
 });

@@ -309,7 +309,7 @@ describe('createTar errors and edge cases', () => {
   });
 });
 
-describe('createTar failure cleanup', () => {
+describe('createTar failure behavior', () => {
   it('propagates source copy failures and leaves a pre-existing target untouched', async () => {
     const container = new FakeContainer();
     container.setBlob('source.txt', 'payload');
@@ -412,7 +412,7 @@ describe('createTar failure cleanup', () => {
     assert.equal(container.deleteCalls.includes('ambiguous.tar'), false);
   });
 
-  it('cleans segments and keeps the target when result metadata fails', async () => {
+  it('keeps the target and leaves segments for lifecycle cleanup when result metadata fails', async () => {
     const container = new FakeContainer();
     const entries = [
       { name: 'a.txt', content: Buffer.from('aaaa') },
@@ -437,6 +437,7 @@ describe('createTar failure cleanup', () => {
     const leftovers = [...container.blobs.keys()].filter((name) =>
       name.startsWith('tmp/azure-tar/'),
     );
-    assert.deepEqual(leftovers, []);
+    assert.ok(leftovers.length > 0);
+    assert.equal(container.deleteCalls.length, 0);
   });
 });

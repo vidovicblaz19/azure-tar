@@ -112,11 +112,11 @@ describe('segment staging', () => {
     );
     assert.ok(segmentCommits.length >= 2);
     for (const call of segmentCommits) {
-      assert.ok(container.deleteCalls.includes(call.name));
-      assert.equal(container.blobs.has(call.name), false);
+      assert.ok(container.blobs.has(call.name));
     }
     assert.equal(container.commitCalls.at(-1)?.name, 'output.tar');
-    assert.deepEqual(workBlobs(container), []);
+    assert.equal(container.deleteCalls.length, 0);
+    assert.ok(workBlobs(container).length >= 2);
     assert.equal(container.downloadCalls.length, 0);
   });
 
@@ -148,12 +148,10 @@ describe('segment staging', () => {
     assert.ok(commitNames.some((name) => name.includes('/seg-l3-')));
 
     for (const name of commitNames) {
-      if (name !== 'output.tar') {
-        assert.ok(container.deleteCalls.includes(name));
-        assert.equal(container.blobs.has(name), false);
-      }
+      assert.ok(container.blobs.has(name));
     }
-    assert.deepEqual(workBlobs(container), []);
+    assert.equal(container.deleteCalls.length, 0);
+    assert.ok(workBlobs(container).length === commitNames.length - 1);
   });
 
   it('splits copies at blockSize across segmented staging', async () => {
@@ -176,7 +174,8 @@ describe('segment staging', () => {
     const actual = container.blobs.get('output.tar');
     assert.ok(actual);
     assert.ok(actual.equals(expectedArchive(entries)));
-    assert.deepEqual(workBlobs(container), []);
+    assert.ok(workBlobs(container).length > 0);
+    assert.equal(container.deleteCalls.length, 0);
   });
 
   it('uses GNU base-256 headers for entries >= 8 GiB and rejects them when disabled', () => {
@@ -207,7 +206,7 @@ describe('segment staging', () => {
   });
 });
 
-describe('lowMemory paging and cleanup', () => {
+describe('lowMemory paging and segment lifecycle', () => {
   it('produces bytes identical to the normal path and cleans segment blobs', async () => {
     const entries = [
       { name: 'a.txt', content: Buffer.from('alpha') },
@@ -249,22 +248,20 @@ describe('lowMemory paging and cleanup', () => {
         .length,
       entries.length,
     );
-    assert.ok(
-      pagedContainer.commitCalls.some((call) =>
-        call.name.startsWith('tmp/azure-tar/paged/seg-l0-'),
-      ),
+    const segmentCommits = pagedContainer.commitCalls.filter(
+      (call) => call.name !== 'output.tar',
     );
-    for (const call of pagedContainer.commitCalls) {
-      if (call.name !== 'output.tar') {
-        assert.ok(pagedContainer.deleteCalls.includes(call.name));
-        assert.equal(pagedContainer.blobs.has(call.name), false);
-      }
+    assert.ok(segmentCommits.length > 0);
+    for (const call of segmentCommits) {
+      assert.ok(call.name.startsWith('tmp/azure-tar/paged/seg-l0-'));
+      assert.ok(pagedContainer.blobs.has(call.name));
     }
-    assert.deepEqual(workBlobs(pagedContainer), []);
+    assert.equal(pagedContainer.deleteCalls.length, 0);
+    assert.ok(workBlobs(pagedContainer).length > 0);
     assert.equal(pagedContainer.downloadCalls.length, 0);
   });
 
-  it('cleans created segments and preserves the target when a segment commit fails in lowMemory mode', async () => {
+  it('preserves target and leaves created segments for lifecycle cleanup on segment commit failure', async () => {
     const container = new FakeContainer();
     seed(container, [
       { name: 'a.txt', content: Buffer.from('alpha') },
@@ -286,37 +283,19 @@ describe('lowMemory paging and cleanup', () => {
     );
 
     assert.equal(container.blobs.get('old.tar')?.toString(), 'old-archive');
-    assert.equal(container.deleteCalls.includes('old.tar'), false);
+    assert.equal(container.deleteCalls.length, 0);
     assert.ok(
-      container.deleteCalls.some((name) => name.includes('seg-l0-00000')),
+      container.blobs.has('tmp/azure-tar/fail/seg-l0-00000'),
     );
-    assert.ok(
-      container.deleteCalls.some((name) => name.includes('seg-l0-00001')),
+    assert.equal(
+      container.blobs.has('tmp/azure-tar/fail/seg-l0-00001'),
+      false,
     );
-    assert.deepEqual(workBlobs(container), []);
+    assert.ok(workBlobs(container).length > 0);
     assert.equal(container.downloadCalls.length, 0);
   });
 
-  it('bounds cleanup delete concurrency across hierarchy levels', async () => {
-    const container = new FakeContainer();
-    const entries = Array.from({ length: 20 }, (_, i) => ({
-      name: `cleanup-${i}.txt`,
-      content: Buffer.from('x'),
-    }));
-    seed(container, entries);
-    const cfg = configFor(container, {
-      files: entries.map((entry) => entry.name),
-      targetKey: 'output.tar',
-    });
-
-    await runArchive(cfg, { maxBlocksPerCommit: 2, runToken: 'cleanlimit' });
-
-    assert.ok(container.maxDeleteInFlight <= 8);
-    assert.ok(container.maxDeleteInFlight > 1);
-    assert.deepEqual(workBlobs(container), []);
-  });
-
-  it('cleans segment blobs when final target commit fails', async () => {
+  it('leaves segment and target state to lifecycle cleanup when final target commit fails', async () => {
     const container = new FakeContainer();
     const entries = [
       { name: 'a.txt', content: Buffer.from('aaaa') },
@@ -338,9 +317,10 @@ describe('lowMemory paging and cleanup', () => {
 
     assert.equal(container.blobs.has('output.tar'), false);
     for (const call of container.commitCalls) {
-      assert.ok(container.deleteCalls.includes(call.name));
+      assert.ok(container.blobs.has(call.name));
     }
-    assert.deepEqual(workBlobs(container), []);
+    assert.equal(container.deleteCalls.length, 0);
+    assert.ok(workBlobs(container).length > 0);
     assert.equal(container.downloadCalls.length, 0);
   });
 });

@@ -379,13 +379,13 @@ describe('createTar (integration)', () => {
     assert.equal(buf.length, 3 * 1024);
   });
 
-  it('leaves no temporary work blobs after a run', async () => {
+  it('creates no segment blobs for a direct archive', async () => {
     await uploadBlob('hello.txt', 'hello world\n');
 
     await createTar({
       container,
       files: ['hello.txt'],
-      targetKey: 'output-cleanup.tar',
+      targetKey: 'output-direct.tar',
       validation: false,
     });
 
@@ -491,7 +491,7 @@ describe('createTar (integration)', () => {
     );
   });
 
-  it('produces identical tar bytes in lowMemory mode and cleans temp segments', async () => {
+  it('produces identical tar bytes in lowMemory mode and leaves segments for lifecycle cleanup', async () => {
     await uploadBlob('hello.txt', 'hello world\n');
     await uploadBlob('hello-small.txt', 'x');
 
@@ -519,7 +519,10 @@ describe('createTar (integration)', () => {
     })) {
       leftovers.push(blob.name);
     }
-    assert.deepEqual(leftovers, []);
+    assert.ok(leftovers.length > 0);
+    assert.ok(leftovers.every((name) => name.startsWith('tmp/azure-tar/')));
+    // Test-side cleanup emulating the configured lifecycle policy.
+    await deleteBlobsWithPrefix('tmp/azure-tar/');
   });
 
   it('fails source copy for a missing blob without creating the target', async () => {
