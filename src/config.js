@@ -1,13 +1,19 @@
-import { TarGcsError, ErrCode } from './errors.js';
+import { TarAzureError, ErrCode } from './errors.js';
 import { DEFAULT_CONCURRENCY } from './concurrency.js';
 
 /**
- * @typedef {import('./gcs.js').GcsBucket} GcsBucket
+ * @typedef {import('./azure.js').AzureContainer} AzureContainer
  */
+
+/** Default server-side copy block size (256 MiB). */
+export const DEFAULT_BLOCK_SIZE = 256 * 1024 * 1024;
+
+/** Maximum supported block size (4,000 MiB). */
+export const MAX_BLOCK_SIZE = 4000 * 1024 * 1024;
 
 /**
  * @typedef {object} TarFileSpec
- * @property {string} name   - GCS object key
+ * @property {string} name   - Blob name in the container
  * @property {number} [size]  - File size in bytes (fetched if omitted)
  * @property {Date}   [mtime] - Modification time (defaults to now)
  */
@@ -17,43 +23,43 @@ import { DEFAULT_CONCURRENCY } from './concurrency.js';
  *
  * @typedef {object} TarConcurrency
  * @property {number} [metadata] - Max concurrent metadata requests (default 16)
- * @property {number} [uploads]  - Max concurrent header/part uploads (default 8)
- * @property {number} [compose]  - Max concurrent compose batches (default 8)
+ * @property {number} [uploads]  - Max concurrent local block uploads (default 8)
+ * @property {number} [copies]   - Max concurrent server-side source copies (default 8)
  */
 
 /**
- * @typedef {object} TarGcsConfig
- * @property {GcsBucket}            bucket      - GCS Bucket instance (required)
- * @property {(string|TarFileSpec)[]} files     - GCS object keys to include (required)
- * @property {string}               targetKey   - Destination key for the .tar file (required)
- * @property {string}               [workPrefix]- Shared work prefix (default "tmp/gcs-tar/")
- * @property {string}               [padPrefix] - Pad object prefix (derived: "tmp/gcs-tar-pad/")
- * @property {boolean}              [lowMemory] - Process files in pages (default false)
- * @property {boolean}              [validation] - Enable CRC32C validation on uploads (default true)
- * @property {boolean}              [largeFileSupport] - Use GNU base-256 for entries >= 8 GiB (default true; requires a reader that supports the GNU extension)
- * @property {number|TarConcurrency} [concurrency] - Cap concurrent GCS work per phase (default 16/8/8)
+ * @typedef {object} TarAzureConfig
+ * @property {AzureContainer}        container   - Azure ContainerClient instance (required)
+ * @property {(string|TarFileSpec)[]} files      - Blob names to include (required)
+ * @property {string}                targetKey   - Destination blob name for the .tar file (required)
+ * @property {string}                [workPrefix] - Shared work prefix for intermediate segments (default "tmp/azure-tar/")
+ * @property {boolean}               [lowMemory] - Process files in pages (default false)
+ * @property {boolean}               [validation] - Enable integrity validation on staged blocks (default true)
+ * @property {boolean}               [largeFileSupport] - Use GNU base-256 for entries >= 8 GiB (default true; requires a reader that supports the GNU extension)
+ * @property {number}                [blockSize] - Server-side copy block size in bytes (default 256 MiB; max 4,000 MiB)
+ * @property {number|TarConcurrency} [concurrency] - Cap concurrent Azure work per phase (default 16/8/8)
  */
 
 /**
  * @typedef {object} ResolvedConfig
- * @property {GcsBucket}               bucket
+ * @property {AzureContainer}          container
  * @property {(string|TarFileSpec)[]}  files
  * @property {string}                  targetKey
  * @property {string}                  workPrefix
- * @property {string}                  padPrefix
  * @property {boolean}                 lowMemory
  * @property {boolean}                 validation
  * @property {boolean}                 largeFileSupport
- * @property {{ metadata: number, uploads: number, compose: number }} concurrency
+ * @property {number}                  blockSize
+ * @property {{ metadata: number, uploads: number, copies: number }} concurrency
  */
 
 /**
  * @param {string} message
  * @param {Record<string, unknown>} detail
- * @returns {TarGcsError}
+ * @returns {TarAzureError}
  */
 function invalidConfig(message, detail) {
-  return new TarGcsError(message, { code: ErrCode.INVALID_CONFIG, detail });
+  return new TarAzureError(message, { code: ErrCode.INVALID_CONFIG, detail });
 }
 
 /**
@@ -84,7 +90,7 @@ function isPositiveSafeInteger(value) {
  * Normalize the concurrency option into per-phase limits.
  *
  * @param {unknown} value
- * @returns {{ metadata: number, uploads: number, compose: number }}
+ * @returns {{ metadata: number, uploads: number, copies: number }}
  */
 function resolveConcurrency(value) {
   if (value === undefined) return { ...DEFAULT_CONCURRENCY };
@@ -96,7 +102,7 @@ function resolveConcurrency(value) {
         { field: 'concurrency', value },
       );
     }
-    return { metadata: value, uploads: value, compose: value };
+    return { metadata: value, uploads: value, copies: value };
   }
 
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
@@ -107,8 +113,8 @@ function resolveConcurrency(value) {
   }
 
   const limits = /** @type {Record<string, unknown>} */ (value);
-  /** @type {('metadata'|'uploads'|'compose')[]} */
-  const allowed = ['metadata', 'uploads', 'compose'];
+  /** @type {('metadata'|'uploads'|'copies')[]} */
+  const allowed = ['metadata', 'uploads', 'copies'];
 
   for (const key of Object.keys(limits)) {
     if (!allowed.some((name) => name === key)) {
@@ -119,7 +125,7 @@ function resolveConcurrency(value) {
     }
   }
 
-  /** @type {{ metadata: number, uploads: number, compose: number }} */
+  /** @type {{ metadata: number, uploads: number, copies: number }} */
   const resolved = { ...DEFAULT_CONCURRENCY };
 
   for (const key of allowed) {
@@ -139,27 +145,26 @@ function resolveConcurrency(value) {
 
 /**
  * Merge user options with defaults. Validates required fields, options, and file specs.
- * padPrefix is derived from workPrefix by appending "-pad" unless overridden.
  *
- * @param {TarGcsConfig} userOpts
+ * @param {TarAzureConfig} userOpts
  * @returns {ResolvedConfig}
- * @throws {TarGcsError}
+ * @throws {TarAzureError}
  */
 export function resolveConfig(userOpts) {
   if (!userOpts || typeof userOpts !== 'object') {
     throw invalidConfig(
-      'Config must be an object with at least "bucket", "files", and "targetKey".',
+      'Config must be an object with at least "container", "files", and "targetKey".',
       { field: 'config' },
     );
   }
 
   const missing = [];
-  if (!userOpts.bucket) missing.push('bucket');
+  if (!userOpts.container) missing.push('container');
   if (userOpts.files === undefined) missing.push('files');
   if (userOpts.targetKey === undefined) missing.push('targetKey');
 
   if (missing.length > 0) {
-    throw new TarGcsError(
+    throw new TarAzureError(
       `Missing required config: ${missing.join(', ')}.`,
       { code: ErrCode.INVALID_CONFIG, detail: { missing } },
     );
@@ -186,11 +191,20 @@ export function resolveConfig(userOpts) {
     });
   }
 
-  if (userOpts.padPrefix !== undefined && typeof userOpts.padPrefix !== 'string') {
-    throw invalidConfig('padPrefix must be a string when provided.', {
-      field: 'padPrefix',
-      received: typeof userOpts.padPrefix,
-    });
+  if (userOpts.blockSize !== undefined) {
+    if (
+      !isPositiveSafeInteger(userOpts.blockSize) ||
+      userOpts.blockSize > MAX_BLOCK_SIZE
+    ) {
+      throw invalidConfig(
+        `blockSize must be a positive integer no greater than ${MAX_BLOCK_SIZE} bytes (4,000 MiB).`,
+        {
+          field: 'blockSize',
+          value: userOpts.blockSize,
+          max: MAX_BLOCK_SIZE,
+        },
+      );
+    }
   }
 
   for (let i = 0; i < userOpts.files.length; i++) {
@@ -241,16 +255,15 @@ export function resolveConfig(userOpts) {
     }
   }
 
-  const workPrefix = (userOpts.workPrefix ?? 'tmp/gcs-tar/').replace(/\/?$/, '/');
-  const padPrefix = (userOpts.padPrefix ?? `${workPrefix.replace(/\/$/, '')}-pad/`).replace(/\/?$/, '/');
+  const workPrefix = (userOpts.workPrefix ?? 'tmp/azure-tar/').replace(/\/?$/, '/');
   const concurrency = resolveConcurrency(userOpts.concurrency);
 
   return {
-    bucket: /** @type {GcsBucket} */ (userOpts.bucket),
+    container: /** @type {AzureContainer} */ (userOpts.container),
     targetKey: userOpts.targetKey,
     files: userOpts.files,
     workPrefix,
-    padPrefix,
+    blockSize: userOpts.blockSize ?? DEFAULT_BLOCK_SIZE,
     lowMemory: userOpts.lowMemory ?? false,
     validation: userOpts.validation ?? true,
     largeFileSupport: userOpts.largeFileSupport ?? true,

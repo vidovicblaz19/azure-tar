@@ -1,16 +1,21 @@
 /**
  * Merge user options with defaults. Validates required fields, options, and file specs.
- * padPrefix is derived from workPrefix by appending "-pad" unless overridden.
  *
- * @param {TarGcsConfig} userOpts
+ * @param {TarAzureConfig} userOpts
  * @returns {ResolvedConfig}
- * @throws {TarGcsError}
+ * @throws {TarAzureError}
  */
-export function resolveConfig(userOpts: TarGcsConfig): ResolvedConfig;
-export type GcsBucket = import("./gcs.js").GcsBucket;
+export function resolveConfig(userOpts: TarAzureConfig): ResolvedConfig;
+/**
+ * @typedef {import('./azure.js').AzureContainer} AzureContainer
+ */
+/** Default server-side copy block size (256 MiB). */
+export const DEFAULT_BLOCK_SIZE: number;
+/** Maximum supported block size (4,000 MiB). */
+export const MAX_BLOCK_SIZE: number;
 export type TarFileSpec = {
     /**
-     * - GCS object key
+     * - Blob name in the container
      */
     name: string;
     /**
@@ -31,41 +36,37 @@ export type TarConcurrency = {
      */
     metadata?: number | undefined;
     /**
-     * - Max concurrent header/part uploads (default 8)
+     * - Max concurrent local block uploads (default 8)
      */
     uploads?: number | undefined;
     /**
-     * - Max concurrent compose batches (default 8)
+     * - Max concurrent server-side source copies (default 8)
      */
-    compose?: number | undefined;
+    copies?: number | undefined;
 };
-export type TarGcsConfig = {
+export type TarAzureConfig = {
     /**
-     * - GCS Bucket instance (required)
+     * - Azure ContainerClient instance (required)
      */
-    bucket: GcsBucket;
+    container: AzureContainer;
     /**
-     * - GCS object keys to include (required)
+     * - Blob names to include (required)
      */
     files: (string | TarFileSpec)[];
     /**
-     * - Destination key for the .tar file (required)
+     * - Destination blob name for the .tar file (required)
      */
     targetKey: string;
     /**
-     * - Shared work prefix (default "tmp/gcs-tar/")
+     * - Shared work prefix for intermediate segments (default "tmp/azure-tar/")
      */
     workPrefix?: string | undefined;
-    /**
-     * - Pad object prefix (derived: "tmp/gcs-tar-pad/")
-     */
-    padPrefix?: string | undefined;
     /**
      * - Process files in pages (default false)
      */
     lowMemory?: boolean | undefined;
     /**
-     * - Enable CRC32C validation on uploads (default true)
+     * - Enable integrity validation on staged blocks (default true)
      */
     validation?: boolean | undefined;
     /**
@@ -73,22 +74,27 @@ export type TarGcsConfig = {
      */
     largeFileSupport?: boolean | undefined;
     /**
-     * - Cap concurrent GCS work per phase (default 16/8/8)
+     * - Server-side copy block size in bytes (default 256 MiB; max 4,000 MiB)
+     */
+    blockSize?: number | undefined;
+    /**
+     * - Cap concurrent Azure work per phase (default 16/8/8)
      */
     concurrency?: number | TarConcurrency | undefined;
 };
 export type ResolvedConfig = {
-    bucket: GcsBucket;
+    container: AzureContainer;
     files: (string | TarFileSpec)[];
     targetKey: string;
     workPrefix: string;
-    padPrefix: string;
     lowMemory: boolean;
     validation: boolean;
     largeFileSupport: boolean;
+    blockSize: number;
     concurrency: {
         metadata: number;
         uploads: number;
-        compose: number;
+        copies: number;
     };
 };
+export type AzureContainer = import("./azure.js").AzureContainer;

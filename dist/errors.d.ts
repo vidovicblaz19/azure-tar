@@ -1,11 +1,11 @@
 /**
- * Base error for gcs-tar internal failures (config, orchestration).
- * GCS API errors pass through unwrapped — the consumer owns the
- * @google-cloud/storage dependency and handles its errors directly.
+ * Base error for azure-tar internal failures (config, validation, orchestration).
+ * Azure SDK/API errors pass through unwrapped — the consumer owns the
+ * @azure/storage-blob dependency and handles its errors directly.
  *
  * @extends Error
  */
-export class TarGcsError extends Error {
+export class TarAzureError extends Error {
     /**
      * @param {string} message
      * @param {object} [opts]
@@ -28,7 +28,7 @@ export class TarGcsError extends Error {
  * @property {'ERR_INVALID_SIZE'} INVALID_SIZE
  */
 /**
- * Error codes reported by gcs-tar.
+ * Error codes reported by azure-tar.
  *
  * @type {Readonly<ErrCodeMap>}
  */
