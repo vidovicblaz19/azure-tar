@@ -8,7 +8,6 @@ import {
 import { buildBlockPlan, MAX_LOCAL_BLOCK_SIZE } from './planner.js';
 import { stagePlanBlocks, SourceAccessProvider } from './staging.js';
 import { SegmentWriter } from './segments.js';
-import { CLEANUP_CONCURRENCY } from './concurrency.js';
 import {
   MAX_BLOCK_SIZE,
   MAX_COMMITTED_BLOCKS,
@@ -102,11 +101,9 @@ export async function runArchive(cfg, runtime = {}) {
     : undefined;
 
   const writer = new SegmentWriter({
-    container,
     workBase: `${cfg.workPrefix}${resolved.runToken}/`,
     maxBlocks: resolved.maxBlocks,
     segmented: cfg.lowMemory,
-    cleanupLimit: CLEANUP_CONCURRENCY,
     stage: (blocks, targetKey) =>
       stagePlanBlocks({
         container,
@@ -145,63 +142,59 @@ export async function runArchive(cfg, runtime = {}) {
     await writer.append(endPlan);
   }
 
-  try {
-    if (cfg.lowMemory) {
-      for await (const page of resolveFilesPaged(
-        container,
-        cfg.files,
-        cfg.concurrency.metadata,
-        resolved.pageSize,
-        cfg.signal,
-      )) {
-        const plan = buildBlockPlan(
-          page,
-          commonPlanOptions(nextBlockIndex, false),
-        );
-        nextBlockIndex += plan.length;
-        await writer.append(plan);
-        await writer.flushPendingLeaf();
-      }
-      await appendEndBlocks();
-    } else {
-      const files = await resolveFiles(
-        container,
-        cfg.files,
-        cfg.concurrency.metadata,
-        cfg.signal,
+  if (cfg.lowMemory) {
+    for await (const page of resolveFilesPaged(
+      container,
+      cfg.files,
+      cfg.concurrency.metadata,
+      resolved.pageSize,
+      cfg.signal,
+    )) {
+      const plan = buildBlockPlan(
+        page,
+        commonPlanOptions(nextBlockIndex, false),
       );
-      for (let i = 0; i < files.length; i += resolved.pageSize) {
-        const chunk = files.slice(i, i + resolved.pageSize);
-        const isLastChunk = i + resolved.pageSize >= files.length;
-        const plan = buildBlockPlan(
-          chunk,
-          commonPlanOptions(nextBlockIndex, isLastChunk),
-        );
-        nextBlockIndex += plan.length;
-        await writer.append(plan);
-      }
-      if (files.length === 0) {
-        await appendEndBlocks();
-      }
+      nextBlockIndex += plan.length;
+      await writer.append(plan);
+      await writer.flushPendingLeaf();
     }
-
-    const targetBlocks = await writer.finalize();
-    await stagePlanBlocks({
+    await appendEndBlocks();
+  } else {
+    const files = await resolveFiles(
       container,
-      cfg,
-      plan: targetBlocks,
-      targetKey: cfg.targetKey,
-      sourceAccess,
-    });
-    await commitBlocks(
-      container,
-      cfg.targetKey,
-      targetBlocks.map((block) => block.blockId),
-      commitOptions,
+      cfg.files,
+      cfg.concurrency.metadata,
+      cfg.signal,
     );
-
-    return await getResultMeta(container, cfg.targetKey, cfg.signal);
-  } finally {
-    await writer.cleanup();
+    for (let i = 0; i < files.length; i += resolved.pageSize) {
+      const chunk = files.slice(i, i + resolved.pageSize);
+      const isLastChunk = i + resolved.pageSize >= files.length;
+      const plan = buildBlockPlan(
+        chunk,
+        commonPlanOptions(nextBlockIndex, isLastChunk),
+      );
+      nextBlockIndex += plan.length;
+      await writer.append(plan);
+    }
+    if (files.length === 0) {
+      await appendEndBlocks();
+    }
   }
+
+  const targetBlocks = await writer.finalize();
+  await stagePlanBlocks({
+    container,
+    cfg,
+    plan: targetBlocks,
+    targetKey: cfg.targetKey,
+    sourceAccess,
+  });
+  await commitBlocks(
+    container,
+    cfg.targetKey,
+    targetBlocks.map((block) => block.blockId),
+    commitOptions,
+  );
+
+  return await getResultMeta(container, cfg.targetKey, cfg.signal);
 }

@@ -294,18 +294,6 @@ export async function getSourceCopyAccess(container, blobName, opts = {}) {
 }
 
 /**
- * Delete a blob if it exists.
- *
- * @param {AzureContainer} container
- * @param {string} name
- * @returns {Promise<boolean>} true when a blob was deleted
- */
-export async function deleteBlobIfExists(container, name) {
-  const response = await container.getBlobClient(name).deleteIfExists();
-  return response.succeeded;
-}
-
-/**
  * Stage a local block on the destination block blob.
  *
  * When validation is enabled, sends an MD5 checksum for the block content

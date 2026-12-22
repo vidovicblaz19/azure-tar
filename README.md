@@ -97,7 +97,7 @@ For each input blob, `azure-tar` plans tar blocks in order:
 - Source data becomes copy blocks and is copied server-side with `stageBlockFromURL`.
 - Block IDs are fixed-width deterministic base64 IDs.
 - The final blob is only visible once `commitBlockList` succeeds; block completion order does not affect tar order.
-- Intermediate segment blobs are used only when needed and are deleted best-effort after the target commit.
+- Intermediate segment blobs are used only when needed; they are left for the Azure lifecycle policy configured on `workPrefix` to expire.
 
 ## Compatibility
 
@@ -227,11 +227,11 @@ Azure block limits enforced/documented by this library:
 
 Azure SDK/API errors (auth, permissions, missing containers/blobs, archive-tier source rejection, lease/immutability conflicts, network failures) propagate **unwrapped** so callers can inspect `code`, `statusCode`, `details`, and other SDK fields.
 
-On staging or commit failure, cleanup is best-effort:
+On failure, `azure-tar` does not delete segment blobs or target blobs:
 
-- segment blobs created by the run are deleted by known key with `deleteIfExists`;
-- the target blob is never deleted automatically: Azure block-list commit is atomic, and an ambiguous commit failure or concurrent writer is safer handled by leaving the target intact;
-- if result metadata retrieval fails after commit, the committed target is kept and temporary segment blobs are cleaned up;
+- segment blobs under `workPrefix` are left for the Azure lifecycle policy (see [Cleanup](#cleanup));
+- the target blob is never deleted: Azure block-list commit is atomic, and an ambiguous commit failure or concurrent writer is safer handled by leaving the target intact;
+- if result metadata retrieval fails after commit, the committed target is kept;
 - uncommitted blocks are left to Azure's eventual garbage collection (typically about a week after last block activity).
 
 ## Operational limits and permissions
@@ -244,26 +244,23 @@ On staging or commit failure, cleanup is best-effort:
 - **Source versioning:** when `Get Blob Properties` returns a `versionId`, copy blocks pin that version in the source URL. Azure SDK `12.34` does not expose source `If-Match` conditions on `stageBlockFromURL`, so ETags are retained in metadata but not sent as copy conditions. Do not modify/delete sources during a run when versioning is disabled.
 - **Archive tier:** `Put Block From URL` fails for source blobs in the `archive` tier; rehydrate sources first. The Azure error is passed through.
 - **Cross-region/cross-account copies:** not specially optimized; server-side copies can incur egress/transaction charges. Only same-container sources are supported initially.
-- **Costs:** staging/copying charges destination write transactions and source read transactions; intermediate segment blobs and uncommitted blocks add storage/transaction costs until cleaned/GC'd.
+- **Costs:** staging/copying charges destination write transactions and source read transactions; intermediate segment blobs and uncommitted blocks add storage/transaction costs until the lifecycle policy expires segment blobs and Azure garbage-collects uncommitted blocks.
 - **Leases/conditions:** no lease or conditional-header options are exposed in `0.1.0`; Azure lease/immutability failures surface as SDK errors.
-- **Permissions:** the caller needs read access to source blobs plus write/delete access to the destination container. A role such as `Storage Blob Data Contributor` grants `get`, `put`, and `delete`. The library does **not** require blob listing (`list`) permission because cleanup uses known segment keys. For SharedKey/SAS source copies, the source SAS needs read permission; for Entra, the identity needs read on sources and write/delete on destination.
+- **Permissions:** the caller needs read access to source blobs plus write/create access to the destination container (for example `Storage Blob Data Contributor`, which grants read/write). The library performs no blob listing or blob deletion, so `list`/`delete` data-plane permissions are not needed by `createTar`. For SharedKey/SAS source copies, the source SAS needs read permission; for Entra, the identity needs read on sources and write on destination. Lifecycle management is an account management-plane policy separate from the caller identity.
 
 ## Cleanup
 
 `createTar` only writes temporary intermediate segment blobs under `workPrefix` (default `tmp/azure-tar/`), and only when segment staging is required. No persistent pad objects are created.
 
-### Runtime cleanup (best effort)
+### Lifecycle-only cleanup
 
-- Runtime cleanup runs in `finally` for successful and failed runs, with bounded delete concurrency.
-- On failure, target blobs are left intact (never deleted automatically); a newly created target is also left intact if commit reports an ambiguous failure.
-- An optional `AbortSignal` cancels metadata/staging/copy/commit work; cleanup of known segments still runs best-effort.
-- Process crashes, kills, or host loss are covered by the lifecycle policy below; uncommitted blocks are garbage-collected by Azure eventually.
+`azure-tar` intentionally performs **no runtime deletion** of segment blobs. All segment cleanup is delegated to an Azure Blob Storage lifecycle-management policy matching `workPrefix`. This avoids delete permissions and client-side cleanup races while covering success, failure, process crashes, force-kills, and host loss uniformly.
 
-Runtime cleanup **cannot run** if the process crashes, is force-killed, loses network, or the host loses power before cleanup completes. In that case, segment blobs remain until an external mechanism removes them.
+An optional `AbortSignal` cancels metadata/staging/copy/commit work, but still does not delete segment blobs; the lifecycle policy cleans them.
 
-### Crash-safe cleanup: Azure lifecycle management (recommended/required)
+### Required lifecycle policy
 
-Configure an Azure Blob Storage lifecycle-management policy for the container + `workPrefix` so orphaned segment blobs are removed even if the producer never resumes. Example policy:
+Configure an Azure Blob Storage lifecycle-management policy for the container + `workPrefix` so segment blobs are removed on success, failure, crash, or lost host. Example policy:
 
 ```json
 {

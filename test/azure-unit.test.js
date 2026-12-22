@@ -8,7 +8,6 @@ import {
 } from '@azure/storage-blob';
 import { FakeContainer } from './fake-azure.js';
 import {
-  deleteBlobIfExists,
   getResultMeta,
   getSourceCopyAccess,
   resolveFiles,
@@ -396,20 +395,3 @@ describe('getSourceCopyAccess', () => {
   });
 });
 
-describe('deleteBlobIfExists', () => {
-  it('deletes existing blobs and reports whether one existed', async () => {
-    const container = new FakeContainer();
-    container.setBlob('delete-me.txt', 'x');
-
-    assert.equal(
-      await deleteBlobIfExists(asContainer(container), 'delete-me.txt'),
-      true,
-    );
-    assert.equal(container.blobs.has('delete-me.txt'), false);
-    assert.equal(
-      await deleteBlobIfExists(asContainer(container), 'delete-me.txt'),
-      false,
-    );
-    assert.deepEqual(container.deleteCalls, ['delete-me.txt', 'delete-me.txt']);
-  });
-});

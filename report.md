@@ -39,25 +39,14 @@ Recommendation:
 - Consider exposing overwrite/conditional semantics later (`overwrite` or
   `conditions` option) rather than inferring safety from `exists()`.
 
-### 1.2 Bound cleanup concurrency and clean segment levels progressively
+### 1.2 Cleanup belongs to lifecycle policies, not runtime code
 
-`cleanupSegments()` launches one `deleteBlobIfExists` per tracked segment with
-`Promise.allSettled(keys.map(...))`. For a large hierarchy (tens of thousands of
-segments), this creates an unbounded burst of delete requests and can hit Azure
-throttling, slowing or breaking cleanup exactly when it is most needed.
-
-Recommendation:
-
-- Clean up with bounded concurrency (`mapLimit` with a small dedicated cleanup
-  limit, or reuse `concurrency.uploads`).
-- Track all created keys in one place (currently `segmentKeys` + `leafSegments`
-  + parent refs duplicate state).
-- Consider deleting lower-level segment blobs as soon as their parent segment
-  has been committed and copied server-side. Only the top-level segments are
-  needed for the final target commit. This reduces temporary storage and makes
-  cleanup proportional to live data.
-- Keep the lifecycle policy as the required crash-safety net; runtime cleanup
-  remains best-effort.
+**Decision:** runtime segment-blob cleanup was removed entirely. `azure-tar`
+performs no segment or target deletion. Segment blobs under `workPrefix` are
+expired exclusively by the required Azure Blob Storage lifecycle-management
+policy, which handles success, failure, crashes, force-kills, and host loss
+uniformly and avoids extra delete permissions or client-side cleanup races.
+`CLEANUP_CONCURRENCY` and `deleteBlobIfExists` no longer exist.
 
 ### 1.3 Guard against pathological sizes before allocating plans
 
@@ -123,16 +112,14 @@ Recommendation:
 
 ### 1.6 Cancellation, retries, and lifecycle ownership
 
-- No `AbortSignal` option; long metadata/staging/copy/commit operations cannot
-  be cancelled gracefully. Adding an optional `signal` to the public API would
-  let callers abort, stop dispatching, and run cleanup.
+- Optional `AbortSignal` option; long metadata/staging/copy/commit operations
+  can be cancelled gracefully and in-flight work settles before rejection.
 - No explicit retry/backoff policy beyond SDK defaults; retries for
   `commitBlockList`/`stageBlock` interaction should be understood (commit in
-  particular can be retried idempotently in Azure but the client-side target
-  cleanup logic must not assume failure means no commit).
-- No first-class cleanup-by-lifecycle helper/script; the README now documents
-  the required policy, but a sample policy file / CLI script in the repo would
-  reduce deployment mistakes.
+  particular can be retried idempotently in Azure but client-side logic must
+  never delete a target on ambiguous failure).
+- Lifecycle-only cleanup is documented in README with the required Azure
+  lifecycle-management policy example and CLI command.
 
 ---
 
@@ -165,14 +152,9 @@ modules:
    - Owns source access cache/provider (see §1.4).
 
 4. **`src/segments.js`** (new) — segment state and hierarchy.
-   - `SegmentWriter` / `SegmentTree` class with injected:
-     - `stage(blocks, targetKey)`,
-     - `commit(targetKey, blocks)`,
-     - `makeSegmentKey(level, index)`,
-     - `deleteSegment(key)`.
-   - Methods: `append(blocks)`, `flushPending()`, `finalizeTarget()`,
-     `snapshotKeys()`, `cleanup()`.
-   - Holds `pendingBlocks`, `leafSegments`, level counters, and cleanup list.
+   - `SegmentWriter` class with injected `stage`, `commit`, and `makeSegmentKey`.
+   - Methods: `append(blocks)`, `flushPendingLeaf()`, `finalize()`.
+   - Holds `pendingBlocks`, `leafSegments`, and level counters.
    - Makes hierarchy rules independently testable without a fake container.
 
 5. **`src/pipeline.js`** (or keep `archive.js` as internal engine) —
@@ -180,9 +162,8 @@ modules:
    - Resolve metadata (normal vs paged low-memory).
    - Feed planner output into `SegmentWriter`.
    - Commit target and read result metadata.
-   - Run bounded cleanup in `finally`.
    - Takes an internal runtime config; export a testable
-     `runPipeline(cfg, runtime)` from an internal module that is not the
+     `runArchive(cfg, runtime)` from an internal module that is not the
      package root entry.
 
 6. **`src/index.js`** — public API only:
@@ -202,10 +183,8 @@ signature exposes an internal test hook in declarations.
 - Remove nested closure state by making a small `ArchiveRun`/context object
   holding `cfg`, `container`, `runtime`, counters, caches.
 - Replace repeated `block.kind === 'local'` / `else` branches with type guards.
-- Extract `commitTarget(plan)` and `commitSegment(plan, level)` helpers; the
-  try/catch target cleanup logic can then be fixed in one place.
-- Derive `segmentKeys` from `leafSegments`/parent refs instead of maintaining
-  parallel arrays; pass the set to bounded cleanup.
+- Extract `commitTarget(plan)` and `createSegment(plan, level)` helpers.
+- Avoid retaining parallel state arrays; segment refs live in `SegmentWriter`.
 - Move runtime validation (`maxBlocksPerCommit`, `pageSize`, `maxLocalBlockSize`)
   into a `resolveRuntime()` helper with `RangeError`/internal error clarity.
 - Freeze exported `ErrCode` (`Object.freeze`) for consistency with
@@ -216,24 +195,17 @@ signature exposes an internal test hook in declarations.
 
 ## 3. Cleanup and crash-safety follow-ups
 
-The README now documents the Azure lifecycle policy requirement, but code-side
-hardening can still improve:
+Cleanup is intentionally lifecycle-policy-only: the library no longer deletes
+segment or target blobs. Remaining non-runtime follow-ups:
 
-- Bound cleanup deletes and possibly delete intermediate levels eagerly.
-- Do not infer target creation from a separate `exists()` call (see §1.1).
-- Add an optional cleanup helper or deployment example:
-  - `examples/azure-lifecycle-policy.json` with placeholder prefix;
-  - a documented `az storage account management-policy` example is currently
-    only a README Markdown block. A repo file avoids copy/paste drift.
-- **Decision:** no opt-in stale-work sweeper. Azure lifecycle-management
-  policies are the correct crash-safe cleanup mechanism; a list-based sweeper
-  would require extra list permissions, add race risk, and is not planned.
-- Add cleanup metrics/result info? The public result shape is fixed; an
-  optional debug callback or internal instrumentation could report deleted
-  segments without changing `TarResult`.
-- Test `cleanupSegments` with many keys to assert bounded concurrency.
+- Add an example lifecycle policy file / provisioning snippet so deployments
+  cannot omit the required policy (README currently contains the JSON/CLI).
+- Keep target blobs untouched on all failures and document concurrent-writer
+  last-writer-wins behavior.
+- Optional instrumentation/debug callback could report segment keys created
+  without changing `TarResult` or deleting anything.
 - Add test for `getResultMeta()` failure after successful commit: target must
-  remain and segment cleanup must still run.
+  remain and segment blobs stay untouched (verified by lifecycle policy tests).
 
 ---
 
@@ -306,20 +278,17 @@ hardening can still improve:
 
 ### Add tests
 
-- bounded cleanup concurrency with many segment keys;
-- target safety on ambiguous commit failure/race (fake commit hook throws after
-  staging while a target exists/created concurrently);
-- cleanup when `getResultMeta` fails;
-- token expiry/refresh and one-token-per-run behavior;
-- SAS/container URL preservation;
-- version pinning with real `BlobClient`/SAS URL;
-- cancellation/abort behavior;
-- invalid boolean/workPrefix/container shapes;
-- huge file/entry early rejection and memory-bounded planner;
-- integration `lowMemory` with multiple pages/segments (currently mostly unit
-  test via injectable runtime limit);
-- `npm test` behavior (decide whether it should run unit only or document that
-  it needs Azurite).
+- Add tests for:
+  - lifecycle-only behavior (no delete calls on success/failure);
+  - token expiry/refresh and one-token-per-run behavior;
+  - SAS/container URL preservation;
+  - version pinning with real `BlobClient`/SAS URL;
+  - cancellation/abort behavior;
+  - invalid boolean/workPrefix/container shapes;
+  - huge file/entry early rejection;
+  - integration `lowMemory` with multiple pages/segments (currently mostly unit
+    test via injectable runtime limit);
+  - `npm test` behavior (unit-only default; document `test:all`/Azurite).
 
 ### Test helper cleanup
 
@@ -369,21 +338,18 @@ triage (not yet done).
 
 | Priority | Item | Why |
 |----------|------|-----|
-| P0 | Stop deleting target on ambiguous commit failure; guard concurrent target writes | Avoid data loss/race |
+| P0 | Never delete target on commit failure; guard concurrent target writes | Avoid data loss/race |
 | P0 | Reject impossible archive sizes/block counts before planning | Prevent memory/CPU exhaustion |
-| P0 | Bound cleanup concurrency; fix run-token entropy | Operational stability |
+| P0 | Remove runtime deletion; lifecycle policies are the sole cleanup mechanism | Simpler, crash-safe ops |
 | P1 | Split index orchestration into staging/segment/pipeline modules; remove public internal types/runtime param | Maintainability and stable public API |
 | P1 | Token/SAS refresh and caching strategy; optional SAS expiry config | Large/long-lived runs |
-| P1 | Incremental segment-hierarchy stitching plus eager lower-level segment cleanup (page planning stays array-based) | Temporary-storage costs |
+| P1 | Incremental segment-hierarchy stitching (page planning stays array-based) | Temporary-storage costs |
 | P1 | Add cancellation/AbortSignal and config validation gaps | Robust API behavior |
 | P2 | Lifecycle policy example file/script, test helper dedupe, CI pack/type checks, audit advisory | Release and DX polish |
 
 ### Bottom line
 
-The core block-staging design and error/cleanup tests are solid, but the two
-largest hardening opportunities are **target-commit failure safety** and
-**memory/request bounding for pathological or very large inputs/cleanup**.
-After those, the highest-value refactor is to keep `src/index.js` as the public
-facade and extract the segment/staging state machine into small, independently
-testable modules, while removing internal test-only concepts from the public
-type surface.
+The core block-staging design and error handling are solid; runtime cleanup was
+removed so segment expiry is exclusively lifecycle-policy driven. The main
+remaining hardening opportunities are pathological-input bounds (partly added),
+token/SAS lifecycle, cancellation, and keeping the public type surface clean.

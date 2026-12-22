@@ -1,5 +1,3 @@
-import { deleteBlobIfExists } from './azure.js';
-import { mapLimit } from './concurrency.js';
 import {
   MAX_BLOCK_SIZE,
   MAX_COMMITTED_BLOCKS,
@@ -9,7 +7,6 @@ import { makeBlockId } from './planner.js';
 import { TarAzureError, ErrCode } from './errors.js';
 
 /**
- * @typedef {import('./azure.js').AzureContainer} AzureContainer
  * @typedef {import('./planner.js').PlannedBlock} PlannedBlock
  * @typedef {import('./planner.js').CopyBlock} CopyBlock
  */
@@ -22,11 +19,9 @@ import { TarAzureError, ErrCode } from './errors.js';
 
 /**
  * @typedef {object} SegmentWriterOptions
- * @property {AzureContainer} container
  * @property {string} workBase
  * @property {number} maxBlocks
  * @property {boolean} [segmented]
- * @property {number} [cleanupLimit]
  * @property {(blocks: PlannedBlock[], targetKey: string) => Promise<void>} stage
  * @property {(targetKey: string, blockIds: string[]) => Promise<void>} commit
  */
@@ -83,17 +78,8 @@ export class SegmentWriter {
         `maxBlocksPerCommit must be an integer between 2 and ${maxAllowed}, got ${opts.maxBlocks}.`,
       );
     }
-    const cleanupLimit = opts.cleanupLimit ?? 8;
-    if (!Number.isInteger(cleanupLimit) || cleanupLimit < 1) {
-      throw new RangeError(
-        `cleanupLimit must be a positive integer, got ${cleanupLimit}.`,
-      );
-    }
-
-    this.container = opts.container;
     this.workBase = opts.workBase;
     this.maxBlocks = opts.maxBlocks;
-    this.cleanupLimit = cleanupLimit;
     this.stage = opts.stage;
     this.commit = opts.commit;
     /** @type {PlannedBlock[]} */
@@ -102,8 +88,6 @@ export class SegmentWriter {
     this.leafSegments = [];
     /** @type {Map<number, number>} */
     this.segmentCounters = new Map();
-    /** @type {Set<string>} */
-    this.activeSegmentKeys = new Set();
     this.segmented = opts.segmented ?? false;
   }
 
@@ -124,30 +108,12 @@ export class SegmentWriter {
    */
   async createSegment(blocks, level) {
     const key = this.nextSegmentKey(level);
-    this.activeSegmentKeys.add(key);
     await this.stage(blocks, key);
     await this.commit(
       key,
       blocks.map((block) => block.blockId),
     );
     return { key, size: planBytes(blocks) };
-  }
-
-  /**
-   * @param {string[]} keys
-   * @param {boolean} retainFailures
-   * @returns {Promise<void>}
-   */
-  async deleteSomeKeys(keys, retainFailures) {
-    if (keys.length === 0) return;
-    await mapLimit(keys, this.cleanupLimit, async (key) => {
-      try {
-        await deleteBlobIfExists(this.container, key);
-        this.activeSegmentKeys.delete(key);
-      } catch {
-        if (!retainFailures) this.activeSegmentKeys.delete(key);
-      }
-    });
   }
 
   /**
@@ -248,19 +214,8 @@ export class SegmentWriter {
         );
       }
 
-      const previousKeys = currentSegments.map((segment) => segment.key);
       currentSegments = parentSegments;
       level++;
-      await this.deleteSomeKeys(previousKeys, true);
     }
-  }
-
-  /**
-   * Best-effort cleanup of any remaining segment blobs created by this run.
-   *
-   * @returns {Promise<void>}
-   */
-  async cleanup() {
-    await this.deleteSomeKeys([...this.activeSegmentKeys], false);
   }
 }

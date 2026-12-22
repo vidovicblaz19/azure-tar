@@ -13,12 +13,12 @@ Initial release of `azure-tar`, based on the `gcs-tar` 1.5.0 architecture and ad
 - Source authorization via shared-key read SAS URLs (1-hour default), `TokenCredential` Bearer `sourceAuthorization`, or public blob URLs; source version IDs pin copy URLs when available.
 - Optional `blockSize` (default 256 MiB, max 4,000 MiB).
 - Automatic segment blob staging under `workPrefix` (`tmp/azure-tar/`) when block plans exceed Azure's 50,000 committed-block limit, including recursive multi-level segment stitching and `lowMemory` page-by-page segment commits.
-- Optional `signal: AbortSignal` cancels metadata/staging/copy/commit work while still cleaning known segments best-effort.
+- Optional `signal: AbortSignal` cancels metadata/staging/copy/commit work. It does not trigger blob deletion; lifecycle policies handle segment expiration.
 - `sourceSasTtlMs` option (default 1 hour) for shared-key source SAS lifetime; source SAS URLs and bearer tokens are cached, shared across blobs where applicable, and refreshed near expiry.
 - Input size guard: archives exceeding Azure's maximum block blob bound (`50,000 × 4,000 MiB`) fail early with `FILE_TOO_LARGE`.
-- Bounded segment cleanup deletes with eager lower-level cleanup after parent segment commits; `cleanup` never deletes the target blob on commit/result failures.
+- Lifecycle-only cleanup: the library performs no runtime deletion of segment or target blobs; `workPrefix` segment blobs are expired by Azure lifecycle policies. Target blobs are never deleted on commit/result failures.
 - Validation hardening: config rejects non-container-shaped `container`, non-boolean behavior flags, empty `workPrefix`, and invalid `sourceSasTtlMs`; blob/result metadata sanitizes invalid properties; `ErrCode` is frozen.
-- Module split: `staging.js` (auth cache + phase staging), `segments.js` (segment tree/cleanup class), `pipeline.js` (internal orchestration), and `index.js` (clean public facade).
+- Module split: `staging.js` (auth cache + phase staging), `segments.js` (segment tree), `pipeline.js` (internal orchestration), and `index.js` (clean public facade).
 - MD5 validation: `transactionalContentMD5` for local staged blocks and `sourceContentMD5` for full-blob source copies when Azure exposes `contentMD5`; partial ranges omit blob-level MD5. `validation: true` by default.
 - Configuration and file-spec validation with `TarAzureError` / `ErrCode` (`INVALID_CONFIG`, `INVALID_SIZE`, `FILE_TOO_LARGE`) and structured `detail`.
 - Exported `TarResult` and TypeScript declarations for `TarAzureConfig`, `TarFileSpec`, `TarConcurrency`, `ResolvedConfig`, `AzureContainer`, `AzureBlobInfo`, and `ErrCodeValue`.

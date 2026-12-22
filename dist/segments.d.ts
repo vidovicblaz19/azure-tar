@@ -6,10 +6,8 @@ export class SegmentWriter {
      * @param {SegmentWriterOptions} opts
      */
     constructor(opts: SegmentWriterOptions);
-    container: import("@azure/storage-blob").ContainerClient;
     workBase: string;
     maxBlocks: number;
-    cleanupLimit: number;
     stage: (blocks: PlannedBlock[], targetKey: string) => Promise<void>;
     commit: (targetKey: string, blockIds: string[]) => Promise<void>;
     /** @type {PlannedBlock[]} */
@@ -18,8 +16,6 @@ export class SegmentWriter {
     leafSegments: SegmentRef[];
     /** @type {Map<number, number>} */
     segmentCounters: Map<number, number>;
-    /** @type {Set<string>} */
-    activeSegmentKeys: Set<string>;
     segmented: boolean;
     /**
      * @param {number} level
@@ -32,12 +28,6 @@ export class SegmentWriter {
      * @returns {Promise<SegmentRef>}
      */
     createSegment(blocks: PlannedBlock[], level: number): Promise<SegmentRef>;
-    /**
-     * @param {string[]} keys
-     * @param {boolean} retainFailures
-     * @returns {Promise<void>}
-     */
-    deleteSomeKeys(keys: string[], retainFailures: boolean): Promise<void>;
     /**
      * @param {PlannedBlock[]} blocks
      * @returns {Promise<void>}
@@ -53,14 +43,7 @@ export class SegmentWriter {
      * @returns {Promise<PlannedBlock[]>}
      */
     finalize(): Promise<PlannedBlock[]>;
-    /**
-     * Best-effort cleanup of any remaining segment blobs created by this run.
-     *
-     * @returns {Promise<void>}
-     */
-    cleanup(): Promise<void>;
 }
-export type AzureContainer = import("./azure.js").AzureContainer;
 export type PlannedBlock = import("./planner.js").PlannedBlock;
 export type CopyBlock = import("./planner.js").CopyBlock;
 export type SegmentRef = {
@@ -68,11 +51,9 @@ export type SegmentRef = {
     size: number;
 };
 export type SegmentWriterOptions = {
-    container: AzureContainer;
     workBase: string;
     maxBlocks: number;
     segmented?: boolean | undefined;
-    cleanupLimit?: number | undefined;
     stage: (blocks: PlannedBlock[], targetKey: string) => Promise<void>;
     commit: (targetKey: string, blockIds: string[]) => Promise<void>;
 };

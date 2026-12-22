@@ -61,14 +61,6 @@ export function getResultMeta(container: AzureContainer, key: string, signal?: A
  */
 export function getSourceCopyAccess(container: AzureContainer, blobName: string, opts?: SourceCopyOptions): Promise<SourceCopyAccess>;
 /**
- * Delete a blob if it exists.
- *
- * @param {AzureContainer} container
- * @param {string} name
- * @returns {Promise<boolean>} true when a blob was deleted
- */
-export function deleteBlobIfExists(container: AzureContainer, name: string): Promise<boolean>;
-/**
  * Stage a local block on the destination block blob.
  *
  * When validation is enabled, sends an MD5 checksum for the block content
