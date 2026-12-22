@@ -2,6 +2,7 @@ import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   container,
+  storage,
   createContainer,
   deleteBlob,
   deleteBlobsWithPrefix,
@@ -395,6 +396,99 @@ describe('createTar (integration)', () => {
       leftovers.push(blob.name);
     }
     assert.deepEqual(leftovers, []);
+  });
+
+  it('handles zero-byte source blobs', async () => {
+    const key = 'sub/empty-zero.bin';
+    await uploadBlob(key, Buffer.alloc(0));
+
+    await createTar({
+      container,
+      files: [key],
+      targetKey: 'output-zero.tar',
+      validation: false,
+    });
+
+    const buf = await downloadBlob('output-zero.tar');
+    assert.equal(buf.length, 512 + 1024);
+    assert.equal(readName(buf, 0), key);
+    assert.ok(buf.subarray(512).every((byte) => byte === 0));
+  });
+
+  it('handles trailing slash blob names when valid', async () => {
+    const key = 'sub/trailing/';
+    const content = Buffer.from('trailing');
+    await uploadBlob(key, content);
+
+    await createTar({
+      container,
+      files: [key],
+      targetKey: 'output-trailing.tar',
+      validation: false,
+    });
+
+    const buf = await downloadBlob('output-trailing.tar');
+    assert.equal(buf.length, 2048);
+    assert.equal(readName(buf, 0), key);
+    assert.equal(
+      buf.subarray(512, 512 + content.length).toString('utf8'),
+      'trailing',
+    );
+  });
+
+  it('overwrites an existing target blob', async () => {
+    await uploadBlob('hello.txt', 'hello world\n');
+    await uploadBlob('output-overwrite.tar', 'old-target-content');
+
+    const result = await createTar({
+      container,
+      files: ['hello.txt'],
+      targetKey: 'output-overwrite.tar',
+      validation: false,
+    });
+
+    const buf = await downloadBlob('output-overwrite.tar');
+    assert.equal(buf.length, 2048);
+    assert.equal(readName(buf, 0), 'hello.txt');
+    assert.equal(result.size, 2048);
+  });
+
+  it('preserves an existing target when source copy fails', async () => {
+    const target = 'output-existing-fail.tar';
+    await uploadBlob(target, 'old-target-content');
+
+    await assert.rejects(
+      createTar({
+        container,
+        files: [{ name: 'sub/missing/existing.bin', size: 4 }],
+        targetKey: target,
+        validation: false,
+      }),
+      (err) => err instanceof Error,
+    );
+
+    const buf = await downloadBlob(target);
+    assert.equal(buf.toString('utf8'), 'old-target-content');
+  });
+
+  it('propagates Azure errors for a missing target container', async () => {
+    const missingContainer = storage.getContainerClient(
+      `missing-container-${Date.now()}`,
+    );
+
+    await assert.rejects(
+      createTar({
+        container: missingContainer,
+        files: [],
+        targetKey: 'output-missing-container.tar',
+        validation: false,
+      }),
+      (err) => {
+        const error = /** @type {any} */ (err);
+        assert.equal(error.statusCode, 404);
+        return true;
+      },
+    );
   });
 
   it('produces identical tar bytes in lowMemory mode and cleans temp segments', async () => {

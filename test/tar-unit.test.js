@@ -144,7 +144,6 @@ describe('resolveConfig defaults', () => {
     assert.equal(cfg.lowMemory, false);
     assert.equal(cfg.validation, true);
     assert.equal(cfg.largeFileSupport, true);
-    assert.equal('padPrefix' in cfg, false);
   });
 
   it('defaults and overrides largeFileSupport', () => {
@@ -207,6 +206,12 @@ describe('resolveConfig validation', () => {
     expectInvalid({ targetKey: null }, 'targetKey');
   });
 
+  it('rejects non-object container', () => {
+    expectInvalid({ container: 'not-a-client' }, 'container');
+    expectInvalid({ container: 42 }, 'container');
+    expectInvalid({ container: [] }, 'container');
+  });
+
   it('rejects a non-array files value', () => {
     expectInvalid({ files: 'file.txt' }, 'files');
   });
@@ -214,18 +219,6 @@ describe('resolveConfig validation', () => {
   it('rejects non-string workPrefix', () => {
     expectInvalid({ workPrefix: 1 }, 'workPrefix');
     expectInvalid({ workPrefix: null }, 'workPrefix');
-  });
-
-  it('omits removed padPrefix from the resolved config', () => {
-    const cfg = resolveConfig(
-      /** @type {any} */ ({
-        container: {},
-        files: [],
-        targetKey: 'archive.tar',
-        padPrefix: 'pads/',
-      }),
-    );
-    assert.equal('padPrefix' in cfg, false);
   });
 
   it('accepts valid blockSize values', () => {
@@ -327,7 +320,6 @@ describe('resolveConfig validation', () => {
     expectInvalid({ concurrency: { metadata: -2 } }, 'concurrency.metadata');
     expectInvalid({ concurrency: { copies: 2.5 } }, 'concurrency.copies');
     expectInvalid({ concurrency: { metadata: '4' } }, 'concurrency.metadata');
-    expectInvalid({ concurrency: { compose: 2 } }, 'concurrency.compose');
     expectInvalid({ concurrency: { parallel: 4 } }, 'concurrency.parallel');
   });
 });

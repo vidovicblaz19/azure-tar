@@ -146,42 +146,65 @@ export async function runCreateTar(cfg, runtime = {}) {
       else copyBlocks.push(block);
     }
 
+    /** @type {unknown} */
+    let firstError;
+    /**
+     * @param {() => Promise<void>} fn
+     * @returns {Promise<void>}
+     */
+    async function guarded(fn) {
+      if (firstError) throw firstError;
+      try {
+        await fn();
+      } catch (error) {
+        if (!firstError) firstError = error;
+        throw error;
+      }
+    }
+
     const localPromise = mapLimit(
       localBlocks,
       cfg.concurrency.uploads,
-      async (block) => {
-        await stageLocalBlock(container, targetKey, block.blockId, block.bytes, {
-          validation: cfg.validation,
-        });
-      },
+      (block) =>
+        guarded(async () => {
+          await stageLocalBlock(
+            container,
+            targetKey,
+            block.blockId,
+            block.bytes,
+            { validation: cfg.validation },
+          );
+        }),
     );
 
     const copyPromise = mapLimit(
       copyBlocks,
       cfg.concurrency.copies,
-      async (block) => {
-        const access = await sourceAccessFor(block);
-        /** @type {import('@azure/storage-blob').BlockBlobStageBlockFromURLOptions} */
-        const options = {};
-        if (access.sourceAuthorization) {
-          options.sourceAuthorization = access.sourceAuthorization;
-        }
-        if (cfg.validation && block.sourceContentMD5) {
-          options.sourceContentMD5 = block.sourceContentMD5;
-        }
-        await stageSourceRange(
-          container,
-          targetKey,
-          block.blockId,
-          access.sourceUrl,
-          block.offset,
-          block.count,
-          options,
-        );
-      },
+      (block) =>
+        guarded(async () => {
+          const access = await sourceAccessFor(block);
+          /** @type {import('@azure/storage-blob').BlockBlobStageBlockFromURLOptions} */
+          const options = {};
+          if (access.sourceAuthorization) {
+            options.sourceAuthorization = access.sourceAuthorization;
+          }
+          if (cfg.validation && block.sourceContentMD5) {
+            options.sourceContentMD5 = block.sourceContentMD5;
+          }
+          await stageSourceRange(
+            container,
+            targetKey,
+            block.blockId,
+            access.sourceUrl,
+            block.offset,
+            block.count,
+            options,
+          );
+        }),
     );
 
     const results = await Promise.allSettled([localPromise, copyPromise]);
+    if (firstError) throw firstError;
     for (const result of results) {
       if (result.status === 'rejected') throw result.reason;
     }

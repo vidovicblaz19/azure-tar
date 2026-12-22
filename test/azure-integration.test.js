@@ -1,5 +1,6 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import {
   container,
   createContainer,
@@ -14,6 +15,7 @@ import {
   getSourceCopyAccess,
   resolveFiles,
   resolveFilesPaged,
+  stageSourceRange,
 } from '../src/azure.js';
 
 describe('Azure adapter integration (Azurite)', () => {
@@ -95,6 +97,64 @@ describe('Azure adapter integration (Azurite)', () => {
     );
     await destClient.commitBlockList([blockId]);
 
+    assert.deepEqual(await downloadBlob(dest), content);
+  });
+
+  it('enforces local and source checksum validation in Azurite', async () => {
+    const data = Buffer.from('local checksum content');
+    const localClient = container.getBlockBlobClient(
+      'azure/checksum/local.bin',
+    );
+    const localBlockId = Buffer.from('local-checksum-0001').toString('base64');
+
+    await assert.rejects(
+      localClient.stageBlock(localBlockId, data, data.length, {
+        transactionalContentMD5: new Uint8Array(16),
+      }),
+      (err) => err instanceof Error,
+    );
+    await localClient.stageBlock(localBlockId, data, data.length, {
+      transactionalContentMD5: createHash('md5').update(data).digest(),
+    });
+    await localClient.commitBlockList([localBlockId]);
+    assert.deepEqual(
+      await downloadBlob('azure/checksum/local.bin'),
+      data,
+    );
+
+    const source = 'azure/checksum/source.bin';
+    const dest = 'azure/checksum/dest.bin';
+    const content = Buffer.from('source checksum content');
+    await uploadBlob(source, content);
+    const access = await getSourceCopyAccess(container, source, {
+      expiresOn: new Date(Date.now() + 5 * 60 * 1000),
+    });
+
+    const badBlockId = Buffer.from('source-bad-0001').toString('base64');
+    await assert.rejects(
+      stageSourceRange(
+        container,
+        dest,
+        badBlockId,
+        access.sourceUrl,
+        0,
+        content.length,
+        { sourceContentMD5: new Uint8Array(16) },
+      ),
+      (err) => err instanceof Error,
+    );
+
+    const goodBlockId = Buffer.from('source-good-0001').toString('base64');
+    await stageSourceRange(
+      container,
+      dest,
+      goodBlockId,
+      access.sourceUrl,
+      0,
+      content.length,
+      { sourceContentMD5: createHash('md5').update(content).digest() },
+    );
+    await container.getBlockBlobClient(dest).commitBlockList([goodBlockId]);
     assert.deepEqual(await downloadBlob(dest), content);
   });
 
