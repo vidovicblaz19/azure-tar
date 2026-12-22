@@ -15,14 +15,7 @@ import {
   resolveFilesPaged,
 } from '../src/azure.js';
 import { TarAzureError } from '../src/errors.js';
-
-/**
- * @param {FakeContainer} container
- * @returns {any}
- */
-function asContainer(container) {
-  return container;
-}
+import { asContainer } from './helpers.js';
 
 describe('resolveFiles', () => {
   it('fetches metadata for strings and specs missing size in input order', async () => {

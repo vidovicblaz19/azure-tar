@@ -26,6 +26,7 @@
 
 /**
  * @typedef {object} FakeFailureHooks
+ * @property {(blobName: string) => Error | undefined} [getProperties]
  * @property {(blobName: string, blockId: string) => Error | undefined} [stageBlock]
  * @property {(blobName: string, blockId: string, sourceURL: string) => Error | undefined} [stageBlockFromURL]
  * @property {(blobName: string) => Error | undefined} [commitBlockList]
@@ -64,6 +65,8 @@ export class FakeBlobClient {
 
   async getProperties() {
     return this.container.track('metadata', async () => {
+      const failure = this.container.failureHooks.getProperties?.(this.name);
+      if (failure) throw failure;
       this.container.metadataCalls.push(this.name);
       const entry = this.container.blobs.get(this.name);
       if (!entry) {
@@ -243,11 +246,21 @@ export class FakeBlobClient {
   }
 
   async deleteIfExists() {
-    const existedBlob = this.container.blobs.delete(this.name);
-    const existedStaged = this.container.stagedBlocks.delete(this.name);
-    this.container.properties.delete(this.name);
-    this.container.deleteCalls.push(this.name);
-    return { succeeded: existedBlob || existedStaged };
+    this.container.deleteInFlight++;
+    this.container.maxDeleteInFlight = Math.max(
+      this.container.maxDeleteInFlight,
+      this.container.deleteInFlight,
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    try {
+      const existedBlob = this.container.blobs.delete(this.name);
+      const existedStaged = this.container.stagedBlocks.delete(this.name);
+      this.container.properties.delete(this.name);
+      this.container.deleteCalls.push(this.name);
+      return { succeeded: existedBlob || existedStaged };
+    } finally {
+      this.container.deleteInFlight--;
+    }
   }
 }
 
@@ -281,6 +294,8 @@ export class FakeContainer {
     this.blockDelays = new Map();
     /** @type {FakeFailureHooks} */
     this.failureHooks = {};
+    this.deleteInFlight = 0;
+    this.maxDeleteInFlight = 0;
     this.updated = new Date('2026-01-01T00:00:00Z');
     /** @type {Record<FakePhase, number>} */
     this.inFlight = { metadata: 0, uploads: 0, copies: 0 };

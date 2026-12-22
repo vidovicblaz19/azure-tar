@@ -1,4 +1,14 @@
 /**
+ * @param {PlannedBlock} block
+ * @returns {block is LocalBlock}
+ */
+export function isLocalBlock(block: PlannedBlock): block is LocalBlock;
+/**
+ * @param {PlannedBlock} block
+ * @returns {block is CopyBlock}
+ */
+export function isCopyBlock(block: PlannedBlock): block is CopyBlock;
+/**
  * Create a fixed-width base64 block ID.
  *
  * The encoded ID is always 16 characters (12 raw bytes): one kind byte,

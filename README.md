@@ -121,6 +121,8 @@ Creates a tar archive from Azure blobs and returns its metadata.
 | `validation` | `boolean` | no | `true` | Enable supported MD5 checks during staging |
 | `largeFileSupport` | `boolean` | no | `true` | Use GNU base-256 encoding for entries >= 8 GiB |
 | `blockSize` | `number` | no | `268435456` (256 MiB) | Maximum source copy range in bytes; max 4,000 MiB |
+| `sourceSasTtlMs` | `number` | no | `3600000` (1 hour) | Shared-key source copy SAS lifetime in milliseconds; refreshed near expiry |
+| `signal` | `AbortSignal` | no | — | Optional cancellation signal; stops new work and propagates abort errors |
 | `concurrency` | `number \| { metadata?, uploads?, copies? }` | no | `16 / 8 / 8` | Caps concurrent Azure work per phase |
 
 **Returns** `Promise<TarResult>`:
@@ -153,13 +155,16 @@ When `name` matches a blob with a non-ASCII path, pass the raw blob name. When `
 
 Config and file specs are validated before any Azure requests:
 
-- `container` must be an object / `ContainerClient`;
+- `container` must be a `ContainerClient`-like object with `getBlobClient` and `getBlockBlobClient` methods;
 - `targetKey` must be a non-empty string;
 - `files` must be an array of non-empty blob names or specs with non-empty `name`;
 - `size`, when provided, must be a non-negative safe integer;
 - `mtime`, when provided, must be a valid `Date`;
-- `workPrefix`, when provided, must be a string;
+- `workPrefix`, when provided, must be a non-empty string;
+- `lowMemory`, `validation`, and `largeFileSupport`, when provided, must be booleans;
 - `blockSize`, when provided, must be a positive integer no greater than 4,000 MiB;
+- `sourceSasTtlMs`, when provided, must be a positive integer;
+- `signal`, when provided, must be an `AbortSignal`;
 - `concurrency` must be a positive integer or an object with `metadata`, `uploads`, and/or `copies` positive integers.
 
 Invalid values throw `TarAzureError` with `ErrCode.INVALID_CONFIG` and `detail.field` naming the offending option.
@@ -225,16 +230,16 @@ Azure SDK/API errors (auth, permissions, missing containers/blobs, archive-tier 
 On staging or commit failure, cleanup is best-effort:
 
 - segment blobs created by the run are deleted by known key with `deleteIfExists`;
-- the target is never deleted if it existed beforehand;
-- if the target did not exist and commit failed, the target is best-effort deleted;
+- the target blob is never deleted automatically: Azure block-list commit is atomic, and an ambiguous commit failure or concurrent writer is safer handled by leaving the target intact;
+- if result metadata retrieval fails after commit, the committed target is kept and temporary segment blobs are cleaned up;
 - uncommitted blocks are left to Azure's eventual garbage collection (typically about a week after last block activity).
 
 ## Operational limits and permissions
 
 - **Same container:** all sources and the target must be in the same container in `0.1.0`. Cross-container/account source URL/auth support is not exposed yet.
 - **Source auth for `Put Block From URL`:** `azure-tar` derives source access from the `ContainerClient` credential:
-  - Shared-key/connection-string clients: generates a short-lived read SAS URL for each source (default 1 hour).
-  - `TokenCredential` clients: acquires a storage token with `https://storage.azure.com/.default` and sends Bearer `sourceAuthorization`.
+  - Shared-key/connection-string clients: generates a short-lived read SAS URL per source (default 1 hour; configurable via `sourceSasTtlMs` and refreshed near expiry during long runs).
+  - `TokenCredential` clients: acquires one storage token with `https://storage.azure.com/.default`, shares it across source blobs, sends Bearer `sourceAuthorization`, and refreshes it near expiry.
   - Public/anonymous clients: uses the blob URL as-is.
 - **Source versioning:** when `Get Blob Properties` returns a `versionId`, copy blocks pin that version in the source URL. Azure SDK `12.34` does not expose source `If-Match` conditions on `stageBlockFromURL`, so ETags are retained in metadata but not sent as copy conditions. Do not modify/delete sources during a run when versioning is disabled.
 - **Archive tier:** `Put Block From URL` fails for source blobs in the `archive` tier; rehydrate sources first. The Azure error is passed through.
@@ -249,10 +254,10 @@ On staging or commit failure, cleanup is best-effort:
 
 ### Runtime cleanup (best effort)
 
-- Segment blobs are deleted with `deleteIfExists` using tracked keys, so no blob-list permission is required.
-- Cleanup runs in `finally` for both successful and failed runs.
-- On failure, pre-existing target blobs are preserved; a newly created target is best-effort deleted when commit failed.
-- Uncommitted blocks from failed stage operations are not blobs and cannot be deleted explicitly; Azure garbage-collects them eventually (roughly a week after the last block activity).
+- Runtime cleanup runs in `finally` for successful and failed runs, with bounded delete concurrency.
+- On failure, target blobs are left intact (never deleted automatically); a newly created target is also left intact if commit reports an ambiguous failure.
+- An optional `AbortSignal` cancels metadata/staging/copy/commit work; cleanup of known segments still runs best-effort.
+- Process crashes, kills, or host loss are covered by the lifecycle policy below; uncommitted blocks are garbage-collected by Azure eventually.
 
 Runtime cleanup **cannot run** if the process crashes, is force-killed, loses network, or the host loses power before cleanup completes. In that case, segment blobs remain until an external mechanism removes them.
 
@@ -318,10 +323,13 @@ Declarations are generated from source JSDoc and published with the package (`ty
 ```bash
 npm ci
 npm run typecheck
-npm run test:unit
+npm run test:unit        # node --test unit suites only
 npm run build
 npm run test:types
 ```
+
+`npm test` runs the unit suite. `npm run test:all` runs every test file including
+integration tests, which require Azurite to be running.
 
 Integration tests use Azurite:
 

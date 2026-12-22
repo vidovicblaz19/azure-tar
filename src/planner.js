@@ -1,5 +1,10 @@
-import { DEFAULT_BLOCK_SIZE, MAX_BLOCK_SIZE } from './limits.js';
+import {
+  DEFAULT_BLOCK_SIZE,
+  MAX_BLOCK_BLOB_BYTES,
+  MAX_BLOCK_SIZE,
+} from './limits.js';
 import { encodeHeader, encodeLongLinkHeader, pad512 } from './tar.js';
+import { TarAzureError, ErrCode } from './errors.js';
 
 /**
  * @typedef {import('./azure.js').AzureBlobInfo} AzureBlobInfo
@@ -37,6 +42,22 @@ import { encodeHeader, encodeLongLinkHeader, pad512 } from './tar.js';
 
 /** Maximum bytes combined into one staged local block. */
 export const MAX_LOCAL_BLOCK_SIZE = 4 * 1024 * 1024;
+
+/**
+ * @param {PlannedBlock} block
+ * @returns {block is LocalBlock}
+ */
+export function isLocalBlock(block) {
+  return block.kind === 'local';
+}
+
+/**
+ * @param {PlannedBlock} block
+ * @returns {block is CopyBlock}
+ */
+export function isCopyBlock(block) {
+  return block.kind === 'copy';
+}
 
 /**
  * Create a fixed-width base64 block ID.
@@ -90,6 +111,11 @@ export function buildBlockPlan(files, opts = {}) {
       `maxLocalBlockSize must be a positive integer, got ${maxLocalBlockSize}.`,
     );
   }
+  if (maxLocalBlockSize > MAX_BLOCK_SIZE) {
+    throw new RangeError(
+      `maxLocalBlockSize ${maxLocalBlockSize} exceeds the maximum block size of ${MAX_BLOCK_SIZE} bytes.`,
+    );
+  }
   if (!Number.isInteger(startIndex) || startIndex < 0) {
     throw new RangeError(
       `startIndex must be a non-negative integer, got ${startIndex}.`,
@@ -102,6 +128,33 @@ export function buildBlockPlan(files, opts = {}) {
   let localChunks = [];
   let localLength = 0;
   let blockIndex = startIndex;
+  let plannedBytes = 0;
+
+  /**
+   * @param {number} additional
+   */
+  function ensureCapacity(additional) {
+    if (!Number.isSafeInteger(additional) || additional < 0) {
+      throw new TarAzureError(`Invalid tar entry size: ${additional}.`, {
+        code: ErrCode.INVALID_SIZE,
+        detail: { size: additional },
+      });
+    }
+    if (additional > MAX_BLOCK_BLOB_BYTES - plannedBytes) {
+      throw new TarAzureError(
+        `Archive exceeds Azure's maximum block blob size (${MAX_BLOCK_BLOB_BYTES} bytes).`,
+        {
+          code: ErrCode.FILE_TOO_LARGE,
+          detail: {
+            plannedBytes,
+            additionalBytes: additional,
+            maxArchiveBytes: MAX_BLOCK_BLOB_BYTES,
+          },
+        },
+      );
+    }
+    plannedBytes += additional;
+  }
 
   /**
    * @param {'local'|'copy'} kind
@@ -130,6 +183,8 @@ export function buildBlockPlan(files, opts = {}) {
    * @param {Buffer} bytes
    */
   function pushLocal(bytes) {
+    if (bytes.length === 0) return;
+    ensureCapacity(bytes.length);
     let offset = 0;
     while (offset < bytes.length) {
       const remaining = maxLocalBlockSize - localLength;
@@ -152,6 +207,16 @@ export function buildBlockPlan(files, opts = {}) {
   }
 
   for (const file of files) {
+    if (
+      !Number.isSafeInteger(file.size) ||
+      file.size < 0
+    ) {
+      throw new TarAzureError(`Invalid tar entry size: ${file.size}.`, {
+        code: ErrCode.INVALID_SIZE,
+        detail: { name: file.name, size: file.size },
+      });
+    }
+
     const nameBytes = Buffer.byteLength(file.name, 'utf8');
 
     if (nameBytes >= 100) {
@@ -171,6 +236,7 @@ export function buildBlockPlan(files, opts = {}) {
 
     if (file.size > 0) {
       flushLocal();
+      ensureCapacity(file.size);
       for (let offset = 0; offset < file.size; offset += blockSize) {
         const count = Math.min(blockSize, file.size - offset);
         /** @type {CopyBlock} */

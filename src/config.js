@@ -1,6 +1,10 @@
 import { TarAzureError, ErrCode } from './errors.js';
 import { DEFAULT_CONCURRENCY } from './concurrency.js';
-import { DEFAULT_BLOCK_SIZE, MAX_BLOCK_SIZE } from './limits.js';
+import {
+  DEFAULT_BLOCK_SIZE,
+  DEFAULT_SOURCE_SAS_TTL_MS,
+  MAX_BLOCK_SIZE,
+} from './limits.js';
 
 export { DEFAULT_BLOCK_SIZE, MAX_BLOCK_SIZE } from './limits.js';
 
@@ -34,6 +38,8 @@ export { DEFAULT_BLOCK_SIZE, MAX_BLOCK_SIZE } from './limits.js';
  * @property {boolean}               [validation] - Enable MD5 checks where Azure supports them: transactionalContentMD5 for local staged blocks and sourceContentMD5 for full-blob copies (default true)
  * @property {boolean}               [largeFileSupport] - Use GNU base-256 for entries >= 8 GiB (default true; requires a reader that supports the GNU extension)
  * @property {number}                [blockSize] - Server-side copy block size in bytes (default 256 MiB; max 4,000 MiB)
+ * @property {number}                [sourceSasTtlMs] - Shared-key source copy SAS lifetime in milliseconds (default 1 hour; refreshed near expiry)
+ * @property {AbortSignal} [signal] - Optional cancellation signal
  * @property {number|TarConcurrency} [concurrency] - Cap concurrent Azure work per phase (default 16/8/8)
  */
 
@@ -47,6 +53,8 @@ export { DEFAULT_BLOCK_SIZE, MAX_BLOCK_SIZE } from './limits.js';
  * @property {boolean}                 validation
  * @property {boolean}                 largeFileSupport
  * @property {number}                  blockSize
+ * @property {number}                  sourceSasTtlMs
+ * @property {AbortSignal}             [signal]
  * @property {{ metadata: number, uploads: number, copies: number }} concurrency
  */
 
@@ -81,6 +89,19 @@ function isNonNegativeSafeInteger(value) {
  */
 function isPositiveSafeInteger(value) {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
+
+/**
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+function isContainerLike(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const candidate = /** @type {Record<string, unknown>} */ (value);
+  return (
+    typeof candidate.getBlobClient === 'function' &&
+    typeof candidate.getBlockBlobClient === 'function'
+  );
 }
 
 /**
@@ -167,13 +188,9 @@ export function resolveConfig(userOpts) {
     );
   }
 
-  if (
-    userOpts.container === null ||
-    typeof userOpts.container !== 'object' ||
-    Array.isArray(userOpts.container)
-  ) {
+  if (!isContainerLike(userOpts.container)) {
     throw invalidConfig(
-      'container must be an Azure ContainerClient instance.',
+      'container must be an Azure ContainerClient instance (getBlobClient/getBlockBlobClient methods required).',
       { field: 'container', received: typeof userOpts.container },
     );
   }
@@ -192,11 +209,27 @@ export function resolveConfig(userOpts) {
     });
   }
 
-  if (userOpts.workPrefix !== undefined && typeof userOpts.workPrefix !== 'string') {
-    throw invalidConfig('workPrefix must be a string when provided.', {
-      field: 'workPrefix',
-      received: typeof userOpts.workPrefix,
-    });
+  if (userOpts.workPrefix !== undefined) {
+    if (!isNonEmptyString(userOpts.workPrefix)) {
+      throw invalidConfig('workPrefix must be a non-empty string when provided.', {
+        field: 'workPrefix',
+        received: typeof userOpts.workPrefix,
+      });
+    }
+  }
+
+  for (const field of /** @type {const} */ ([
+    'lowMemory',
+    'validation',
+    'largeFileSupport',
+  ])) {
+    const value = userOpts[field];
+    if (value !== undefined && typeof value !== 'boolean') {
+      throw invalidConfig(`${field} must be a boolean when provided.`, {
+        field,
+        received: typeof value,
+      });
+    }
   }
 
   if (userOpts.blockSize !== undefined) {
@@ -212,6 +245,32 @@ export function resolveConfig(userOpts) {
           max: MAX_BLOCK_SIZE,
         },
       );
+    }
+  }
+
+  if (
+    userOpts.sourceSasTtlMs !== undefined &&
+    !isPositiveSafeInteger(userOpts.sourceSasTtlMs)
+  ) {
+    throw invalidConfig('sourceSasTtlMs must be a positive integer when provided.', {
+      field: 'sourceSasTtlMs',
+      value: userOpts.sourceSasTtlMs,
+    });
+  }
+
+  if (userOpts.signal !== undefined) {
+    const signal = /** @type {any} */ (userOpts.signal);
+    if (
+      !signal ||
+      typeof signal !== 'object' ||
+      typeof signal.aborted !== 'boolean' ||
+      typeof signal.addEventListener !== 'function' ||
+      typeof signal.throwIfAborted !== 'function'
+    ) {
+      throw invalidConfig('signal must be an AbortSignal when provided.', {
+        field: 'signal',
+        received: typeof userOpts.signal,
+      });
     }
   }
 
@@ -272,6 +331,8 @@ export function resolveConfig(userOpts) {
     files: userOpts.files,
     workPrefix,
     blockSize: userOpts.blockSize ?? DEFAULT_BLOCK_SIZE,
+    sourceSasTtlMs: userOpts.sourceSasTtlMs ?? DEFAULT_SOURCE_SAS_TTL_MS,
+    ...(userOpts.signal ? { signal: userOpts.signal } : {}),
     lowMemory: userOpts.lowMemory ?? false,
     validation: userOpts.validation ?? true,
     largeFileSupport: userOpts.largeFileSupport ?? true,

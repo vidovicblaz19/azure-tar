@@ -21,6 +21,8 @@ const config: TarAzureConfig = {
   files: ['a/b.txt', spec],
   targetKey: 'archive.tar',
   blockSize: 1024 * 1024,
+  sourceSasTtlMs: 60 * 60 * 1000,
+  signal: new AbortController().signal,
   concurrency,
 };
 

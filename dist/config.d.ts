@@ -72,6 +72,14 @@ export type TarAzureConfig = {
      */
     blockSize?: number | undefined;
     /**
+     * - Shared-key source copy SAS lifetime in milliseconds (default 1 hour; refreshed near expiry)
+     */
+    sourceSasTtlMs?: number | undefined;
+    /**
+     * - Optional cancellation signal
+     */
+    signal?: AbortSignal | undefined;
+    /**
      * - Cap concurrent Azure work per phase (default 16/8/8)
      */
     concurrency?: number | TarConcurrency | undefined;
@@ -85,6 +93,8 @@ export type ResolvedConfig = {
     validation: boolean;
     largeFileSupport: boolean;
     blockSize: number;
+    sourceSasTtlMs: number;
+    signal?: AbortSignal | undefined;
     concurrency: {
         metadata: number;
         uploads: number;

@@ -4,33 +4,12 @@ import assert from 'node:assert/strict';
 import { StorageSharedKeyCredential } from '@azure/storage-blob';
 import { createTar } from '../src/index.js';
 import { TarAzureError, ErrCode } from '../src/errors.js';
-import { encodeHeader, pad512 } from '../src/tar.js';
 import { FakeContainer } from './fake-azure.js';
-
-/**
- * @param {FakeContainer} container
- * @returns {any}
- */
-function asContainer(container) {
-  return container;
-}
-
-const FIXED_MTIME = new Date('2026-01-01T00:00:00Z');
-
-/**
- * @param {string} name
- * @param {Buffer} content
- * @param {Date} mtime
- * @returns {Buffer}
- */
-function expectedSingleFileArchive(name, content, mtime) {
-  return Buffer.concat([
-    encodeHeader({ name, size: content.length, mtime }),
-    content,
-    Buffer.alloc(pad512(content.length) - content.length || 0),
-    Buffer.alloc(1024),
-  ]);
-}
+import {
+  FIXED_MTIME,
+  asContainer,
+  expectedArchive,
+} from './helpers.js';
 
 describe('createTar block staging', () => {
   it('commits an archive using local stages and source copies without downloading', async () => {
@@ -55,7 +34,7 @@ describe('createTar block staging', () => {
     assert.equal(result.key, 'output.tar');
     assert.equal(
       result.size,
-      expectedSingleFileArchive('source/hello.txt', content, mtime).length,
+      expectedArchive([{ name: 'source/hello.txt', content, mtime }]).length,
     );
     assert.equal(typeof result.etag, 'string');
     assert.ok(result.lastModified instanceof Date);
@@ -84,7 +63,7 @@ describe('createTar block staging', () => {
     assert.ok(actual);
     assert.ok(
       actual.equals(
-        expectedSingleFileArchive('source/hello.txt', content, mtime),
+        expectedArchive([{ name: 'source/hello.txt', content, mtime }]),
       ),
     );
   });
@@ -226,7 +205,7 @@ describe('createTar block staging', () => {
     assert.ok(actual);
     assert.ok(
       actual.equals(
-        expectedSingleFileArchive('source.txt', content, FIXED_MTIME),
+        expectedArchive([{ name: 'source.txt', content, mtime: FIXED_MTIME }]),
       ),
     );
     assert.equal(result.size, actual.length);
@@ -274,6 +253,29 @@ describe('createTar errors and edge cases', () => {
       }),
       (err) => err === archivedError && /** @type {any} */ (err).code === 'BlobArchived',
     );
+    assert.equal(container.commitCalls.length, 0);
+  });
+
+  it('rejects an already-aborted run before issuing requests', async () => {
+    const container = new FakeContainer();
+    container.setBlob('source.txt', 'payload');
+    const controller = new AbortController();
+    const reason = new Error('cancelled');
+    controller.abort(reason);
+
+    await assert.rejects(
+      createTar({
+        container: asContainer(container),
+        files: ['source.txt'],
+        targetKey: 'output.tar',
+        signal: controller.signal,
+      }),
+      (err) => err === reason,
+    );
+
+    assert.equal(container.metadataCalls.length, 0);
+    assert.equal(container.stageCalls.length, 0);
+    assert.equal(container.copyCalls.length, 0);
     assert.equal(container.commitCalls.length, 0);
   });
 
@@ -367,7 +369,7 @@ describe('createTar failure cleanup', () => {
     assert.equal(container.deleteCalls.includes('existing.tar'), false);
   });
 
-  it('best-effort deletes a new target on commit failure', async () => {
+  it('does not delete a new target on commit failure', async () => {
     const container = new FakeContainer();
     container.setBlob('source.txt', 'payload');
     container.failureHooks.commitBlockList = () => new Error('commit failed');
@@ -382,6 +384,59 @@ describe('createTar failure cleanup', () => {
     );
 
     assert.equal(container.blobs.has('new.tar'), false);
-    assert.equal(container.deleteCalls.includes('new.tar'), true);
+    assert.equal(container.deleteCalls.includes('new.tar'), false);
+  });
+
+  it('keeps a target even when commit reports failure after commit', async () => {
+    const container = new FakeContainer();
+    container.setBlob('source.txt', 'payload');
+    container.failureHooks.commitBlockList = (name) => {
+      if (name !== 'ambiguous.tar') return undefined;
+      container.setBlob('ambiguous.tar', 'committed-archive');
+      return new Error('response lost after commit');
+    };
+
+    await assert.rejects(
+      createTar({
+        container: asContainer(container),
+        files: ['source.txt'],
+        targetKey: 'ambiguous.tar',
+      }),
+      /response lost after commit/,
+    );
+
+    assert.equal(
+      container.blobs.get('ambiguous.tar')?.toString(),
+      'committed-archive',
+    );
+    assert.equal(container.deleteCalls.includes('ambiguous.tar'), false);
+  });
+
+  it('cleans segments and keeps the target when result metadata fails', async () => {
+    const container = new FakeContainer();
+    const entries = [
+      { name: 'a.txt', content: Buffer.from('aaaa') },
+      { name: 'b.txt', content: Buffer.from('bbbbbb') },
+    ];
+    for (const entry of entries) container.setBlob(entry.name, entry.content);
+    container.failureHooks.getProperties = (name) =>
+      name === 'output.tar' ? new Error('metadata failed') : undefined;
+
+    await assert.rejects(
+      createTar({
+        container: asContainer(container),
+        files: entries.map((entry) => entry.name),
+        targetKey: 'output.tar',
+        validation: false,
+        lowMemory: true,
+      }),
+      /metadata failed/,
+    );
+
+    assert.ok(container.blobs.has('output.tar'));
+    const leftovers = [...container.blobs.keys()].filter((name) =>
+      name.startsWith('tmp/azure-tar/'),
+    );
+    assert.deepEqual(leftovers, []);
   });
 });
