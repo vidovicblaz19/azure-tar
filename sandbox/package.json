@@ -1,0 +1,12 @@
+{
+  "name": "gcs-tar-sandbox",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node test.js"
+  },
+  "dependencies": {
+    "@google-cloud/storage": "^7.0.0",
+    "gcs-tar": "file:.."
+  }
+}
