@@ -397,6 +397,37 @@ describe('createTar (integration)', () => {
     assert.deepEqual(leftovers, []);
   });
 
+  it('produces identical tar bytes in lowMemory mode and cleans temp segments', async () => {
+    await uploadBlob('hello.txt', 'hello world\n');
+    await uploadBlob('hello-small.txt', 'x');
+
+    await createTar({
+      container,
+      files: ['hello.txt', 'hello-small.txt'],
+      targetKey: 'output-normal-low.tar',
+      validation: false,
+    });
+    await createTar({
+      container,
+      files: ['hello.txt', 'hello-small.txt'],
+      targetKey: 'output-lowmem.tar',
+      validation: false,
+      lowMemory: true,
+    });
+
+    const normal = await downloadBlob('output-normal-low.tar');
+    const lowMemory = await downloadBlob('output-lowmem.tar');
+    assert.ok(normal.equals(lowMemory));
+
+    const leftovers = [];
+    for await (const blob of container.listBlobsFlat({
+      prefix: 'tmp/azure-tar/',
+    })) {
+      leftovers.push(blob.name);
+    }
+    assert.deepEqual(leftovers, []);
+  });
+
   it('fails source copy for a missing blob without creating the target', async () => {
     const target = 'output-missing-source.tar';
     await deleteBlob(target);

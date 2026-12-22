@@ -1,4 +1,23 @@
 /**
+ * @typedef {import('./config.js').TarAzureConfig} TarAzureConfig
+ * @typedef {import('./config.js').TarFileSpec} TarFileSpec
+ * @typedef {import('./config.js').TarConcurrency} TarConcurrency
+ * @typedef {import('./config.js').ResolvedConfig} ResolvedConfig
+ * @typedef {import('./azure.js').AzureContainer} AzureContainer
+ * @typedef {import('./azure.js').AzureBlobInfo} AzureBlobInfo
+ * @typedef {import('./errors.js').ErrCodeValue} ErrCodeValue
+ */
+/**
+ * Result metadata for a committed tar blob.
+ *
+ * @typedef {object} TarResult
+ * @property {string} key
+ * @property {number} size
+ * @property {string} etag
+ * @property {Date}   lastModified
+ * @property {string} [versionId]
+ */
+/**
  * Create a tar archive from Azure blobs using server-side block staging.
  *
  * @param {TarAzureConfig} opts
@@ -14,10 +33,6 @@ export type TarConcurrency = import("./config.js").TarConcurrency;
 export type ResolvedConfig = import("./config.js").ResolvedConfig;
 export type AzureContainer = import("./azure.js").AzureContainer;
 export type AzureBlobInfo = import("./azure.js").AzureBlobInfo;
-export type SourceCopyAccess = import("./azure.js").SourceCopyAccess;
-export type PlannedBlock = import("./planner.js").PlannedBlock;
-export type LocalBlock = import("./planner.js").LocalBlock;
-export type CopyBlock = import("./planner.js").CopyBlock;
 export type ErrCodeValue = import("./errors.js").ErrCodeValue;
 /**
  * Result metadata for a committed tar blob.

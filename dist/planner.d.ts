@@ -39,6 +39,7 @@ export function buildBlockPlan(files: AzureBlobInfo[], opts?: PlanOptions): Plan
  * @property {number} count
  * @property {string} [etag]
  * @property {string} [versionId]
+ * @property {Uint8Array} [sourceContentMD5] - MD5 for full-blob copies when available
  */
 /** @typedef {LocalBlock | CopyBlock} PlannedBlock */
 /**
@@ -46,6 +47,8 @@ export function buildBlockPlan(files: AzureBlobInfo[], opts?: PlanOptions): Plan
  * @property {boolean} [largeFileSupport] - Use GNU base-256 for entries >= 8 GiB (default true)
  * @property {number} [blockSize] - Maximum source copy block size in bytes (default 256 MiB)
  * @property {number} [maxLocalBlockSize] - Internal cap for coalesced local blocks (default 4 MiB)
+ * @property {boolean} [includeEndBlocks] - Append the 1024-byte end marker (default true)
+ * @property {number} [startIndex] - Starting block ID counter (default 0)
  */
 /** Maximum bytes combined into one staged local block. */
 export const MAX_LOCAL_BLOCK_SIZE: number;
@@ -63,6 +66,10 @@ export type CopyBlock = {
     count: number;
     etag?: string | undefined;
     versionId?: string | undefined;
+    /**
+     * - MD5 for full-blob copies when available
+     */
+    sourceContentMD5?: Uint8Array<ArrayBufferLike> | undefined;
 };
 export type PlannedBlock = LocalBlock | CopyBlock;
 export type PlanOptions = {
@@ -78,4 +85,12 @@ export type PlanOptions = {
      * - Internal cap for coalesced local blocks (default 4 MiB)
      */
     maxLocalBlockSize?: number | undefined;
+    /**
+     * - Append the 1024-byte end marker (default true)
+     */
+    includeEndBlocks?: boolean | undefined;
+    /**
+     * - Starting block ID counter (default 0)
+     */
+    startIndex?: number | undefined;
 };
