@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   BlobSASPermissions,
   StorageOAuthScopes,
@@ -205,6 +206,79 @@ export async function getSourceCopyAccess(container, blobName, opts = {}) {
 export async function deleteBlobIfExists(container, name) {
   const response = await container.getBlobClient(name).deleteIfExists();
   return response.succeeded;
+}
+
+/**
+ * Stage a local block on the destination block blob.
+ *
+ * When validation is enabled, sends an MD5 checksum for the block content
+ * via `transactionalContentMD5`.
+ *
+ * @param {AzureContainer} container
+ * @param {string} blobName
+ * @param {string} blockId
+ * @param {Buffer} bytes
+ * @param {object} [opts]
+ * @param {boolean} [opts.validation] - Enable transactional MD5 validation (default true)
+ * @returns {Promise<void>}
+ */
+export async function stageLocalBlock(
+  container,
+  blobName,
+  blockId,
+  bytes,
+  opts,
+) {
+  /** @type {import('@azure/storage-blob').BlockBlobStageBlockOptions} */
+  const options = {};
+  if (opts?.validation ?? true) {
+    options.transactionalContentMD5 = createHash('md5').update(bytes).digest();
+  }
+
+  await container
+    .getBlockBlobClient(blobName)
+    .stageBlock(blockId, bytes, bytes.length, options);
+}
+
+/**
+ * Stage a server-side source range block with Put Block From URL.
+ *
+ * @param {AzureContainer} container
+ * @param {string} blobName
+ * @param {string} blockId
+ * @param {string} sourceUrl
+ * @param {number} offset
+ * @param {number} count
+ * @param {import('@azure/storage-blob').BlockBlobStageBlockFromURLOptions} [options]
+ * @returns {Promise<void>}
+ */
+export async function stageSourceRange(
+  container,
+  blobName,
+  blockId,
+  sourceUrl,
+  offset,
+  count,
+  options,
+) {
+  await container
+    .getBlockBlobClient(blobName)
+    .stageBlockFromURL(blockId, sourceUrl, offset, count, options);
+}
+
+/**
+ * Commit an ordered block list to the destination blob.
+ *
+ * @param {AzureContainer} container
+ * @param {string} blobName
+ * @param {string[]} blockIds
+ * @param {import('@azure/storage-blob').BlockBlobCommitBlockListOptions} [options]
+ * @returns {Promise<void>}
+ */
+export async function commitBlocks(container, blobName, blockIds, options) {
+  await container
+    .getBlockBlobClient(blobName)
+    .commitBlockList(blockIds, options);
 }
 
 export {};
