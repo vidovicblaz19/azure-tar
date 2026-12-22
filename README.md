@@ -245,12 +245,64 @@ On staging or commit failure, cleanup is best-effort:
 
 ## Cleanup
 
-`createTar` only writes temporary (intermediate segment) blobs under `workPrefix` (default `tmp/azure-tar/`) when segment staging is required. No persistent pad objects are created.
+`createTar` only writes temporary intermediate segment blobs under `workPrefix` (default `tmp/azure-tar/`), and only when segment staging is required. No persistent pad objects are created.
 
-- Segment blobs are deleted with `deleteIfExists` using tracked keys (no list permission).
-- If cleanup fails, configure an Azure lifecycle management rule on `workPrefix` to delete leftover blobs.
-- Uncommitted blocks from failed stage operations are garbage-collected by Azure eventually, not immediately.
-- On failure, pre-existing target blobs are preserved; newly created targets are best-effort deleted when commit failed.
+### Runtime cleanup (best effort)
+
+- Segment blobs are deleted with `deleteIfExists` using tracked keys, so no blob-list permission is required.
+- Cleanup runs in `finally` for both successful and failed runs.
+- On failure, pre-existing target blobs are preserved; a newly created target is best-effort deleted when commit failed.
+- Uncommitted blocks from failed stage operations are not blobs and cannot be deleted explicitly; Azure garbage-collects them eventually (roughly a week after the last block activity).
+
+Runtime cleanup **cannot run** if the process crashes, is force-killed, loses network, or the host loses power before cleanup completes. In that case, segment blobs remain until an external mechanism removes them.
+
+### Crash-safe cleanup: Azure lifecycle management (recommended/required)
+
+Configure an Azure Blob Storage lifecycle-management policy for the container + `workPrefix` so orphaned segment blobs are removed even if the producer never resumes. Example policy:
+
+```json
+{
+  "rules": [
+    {
+      "enabled": true,
+      "name": "azure-tar-work-cleanup",
+      "type": "Lifecycle",
+      "definition": {
+        "filters": {
+          "blobTypes": ["blockBlob"],
+          "prefixMatch": ["my-container/tmp/azure-tar/"]
+        },
+        "actions": {
+          "baseBlob": {
+            "delete": {
+              "daysAfterModificationGreaterThan": 1
+            }
+          }
+        }
+      }
+    }
+  ]
+}
+```
+
+Apply it with Azure CLI:
+
+```bash
+# If the account already has a management policy, merge this rule into its
+# "rules" array first; `create` replaces the whole policy.
+az storage account management-policy create \
+  --account-name <account> \
+  --resource-group <resource-group> \
+  --policy @azure-lifecycle-policy.json
+```
+
+Important details:
+
+- `prefixMatch` entries include the container name. For multiple containers or a custom `workPrefix`, add one entry per `<container>/<workPrefix>` with the trailing slash, e.g. `my-container/custom-work/`.
+- Keep `workPrefix` dedicated to `azure-tar` segment blobs so the lifecycle rule never deletes unrelated data.
+- Azure evaluates lifecycle rules asynchronously (typically about once per day); use a short retention such as 1 day for temporary segments.
+- The lifecycle policy covers committed segment blobs only. Uncommitted blocks are governed by Azure's eventual garbage collection, and the final target blob is not matched by the work prefix.
+- To inspect or update an existing policy: `az storage account management-policy show --account-name <account> --resource-group <resource-group>`.
 
 ## TypeScript
 

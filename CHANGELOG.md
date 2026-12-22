@@ -13,7 +13,7 @@ Initial release of `azure-tar`, based on the `gcs-tar` 1.5.0 architecture and ad
 - Source authorization via shared-key read SAS URLs (1-hour default), `TokenCredential` Bearer `sourceAuthorization`, or public blob URLs; source version IDs pin copy URLs when available.
 - Optional `blockSize` (default 256 MiB, max 4,000 MiB).
 - Automatic segment blob staging under `workPrefix` (`tmp/azure-tar/`) when block plans exceed Azure's 50,000 committed-block limit, including recursive multi-level segment stitching and `lowMemory` page-by-page segment commits.
-- Best-effort cleanup of tracked segment blobs with `deleteIfExists` (no listing permission required), pre-existing target preservation on failure, and safe target cleanup on failed commit for newly created targets.
+- Best-effort cleanup of tracked segment blobs with `deleteIfExists` (no listing permission required), pre-existing target preservation on failure, and safe target cleanup on failed commit for newly created targets. Runtime cleanup is best-effort only; the README documents the required Azure lifecycle-management policy for crash-safe cleanup of orphaned segment blobs.
 - MD5 validation: `transactionalContentMD5` for local staged blocks and `sourceContentMD5` for full-blob source copies when Azure exposes `contentMD5`; partial ranges omit blob-level MD5. `validation: true` by default.
 - Configuration and file-spec validation with `TarAzureError` / `ErrCode` (`INVALID_CONFIG`, `INVALID_SIZE`, `FILE_TOO_LARGE`) and structured `detail`.
 - Exported `TarResult` and TypeScript declarations for `TarAzureConfig`, `TarFileSpec`, `TarConcurrency`, `ResolvedConfig`, `AzureContainer`, `AzureBlobInfo`, and `ErrCodeValue`.
