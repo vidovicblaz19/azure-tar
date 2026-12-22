@@ -1,12 +1,13 @@
 {
-  "name": "gcs-tar-sandbox",
+  "name": "azure-tar-sandbox",
   "private": true,
   "type": "module",
   "scripts": {
     "test": "node test.js"
   },
   "dependencies": {
-    "@google-cloud/storage": "^7.0.0",
-    "gcs-tar": "file:.."
+    "@azure/identity": "^4.0.0",
+    "@azure/storage-blob": "^12.34.0",
+    "azure-tar": "file:.."
   }
 }

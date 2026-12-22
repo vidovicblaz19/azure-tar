@@ -1,38 +1,46 @@
-# gcs-tar
+# azure-tar
 
-Create tar archives from Google Cloud Storage objects using [server-side compose](https://cloud.google.com/storage/docs/composite-objects) — **zero data transfer, near-zero CPU**.
+Create tar archives from Azure Blob Storage blobs using **server-side block staging** — **zero source data transfer through the client, near-zero CPU**.
 
-Instead of downloading objects and building an archive locally, `gcs-tar` uploads small 512-byte tar headers and composes them with the original source objects entirely inside GCS. Source data is referenced in place, so object size does not matter (up to GCS's 5 TiB object limit).
+Instead of downloading source blobs and building an archive locally, `azure-tar` stages small tar headers/padding locally and copies source blob byte ranges server-side with `Put Block From URL`, then commits the ordered block list with `Put Block List`.
 
 ## Features
 
-- **Server-side composition** — no object data is downloaded or re-uploaded.
-- **Any number of files** — sources are combined with a parallel merge tree that respects GCS's 32-source compose limit.
+- **Server-side source copies** — source blob bytes are never downloaded or re-uploaded by the client.
+- **Arbitrary number of blobs** — source blob ranges are copied into the destination using Azure block staging.
 - **Long filenames** — names of 100+ UTF-8 bytes are preserved using GNU tar LongLink records.
-- **Large files** — entries of 8 GiB or larger are supported via GNU base-256 size encoding.
-- **Reusable padding** — zero-fill padding is assembled from cached power-of-two objects and shared across runs.
-- **Low-memory mode** — optionally resolves and composes large file lists page by page.
-- **Bounded concurrency** — metadata, upload, and compose work run with tunable request caps.
-- **TypeScript support** — type declarations are generated from the source JSDoc.
+- **Large files** — entries of 8 GiB or larger use GNU base-256 size encoding.
+- **Segment tree for large archives** — when a plan exceeds Azure's 50,000-block commit limit, `azure-tar` materializes intermediate segment blobs and recursively stitches them.
+- **Low-memory mode** — optionally resolves metadata and commits segments page by page.
+- **Bounded concurrency** — metadata, local block uploads, and server-side source copies have independent tunable caps.
+- **Integrity validation** — MD5 checks for local blocks and full-blob source copies where Azure supports them.
+- **TypeScript support** — declarations are generated from source JSDoc.
 
 ## Installation
 
 ```bash
-npm install gcs-tar @google-cloud/storage
+npm install azure-tar @azure/storage-blob
 ```
 
-`@google-cloud/storage` is a peer dependency; you provide and configure your own `Storage` instance.
+`@azure/storage-blob` (`^12.34.0`) is a peer dependency. You supply and configure your own `ContainerClient`.
+
+Requires **Node.js 22 or newer**.
 
 ## Quick start
 
-```js
-import { Storage } from '@google-cloud/storage';
-import { createTar } from 'gcs-tar';
+With a connection string (including Azurite):
 
-const bucket = new Storage().bucket('my-bucket');
+```js
+import { BlobServiceClient } from '@azure/storage-blob';
+import { createTar } from 'azure-tar';
+
+const service = BlobServiceClient.fromConnectionString(
+  process.env.AZURE_STORAGE_CONNECTION_STRING,
+);
+const container = service.getContainerClient('my-container');
 
 const result = await createTar({
-  bucket,
+  container,
   files: [
     'photos/vacation/img001.jpg',
     'documents/report.pdf',
@@ -42,148 +50,245 @@ const result = await createTar({
 });
 
 console.log(result);
-// => { key: 'archive.tar', size: '15204352', crc32c: 'abc123==' }
+// => { key: 'archive.tar', size: 15204352, etag: '"..."', lastModified: Date, versionId?: '...' }
 ```
 
-All source objects must be in the same bucket as the target. The target object is overwritten if it already exists.
+With Microsoft Entra ID (`@azure/identity` is installed by the consumer):
+
+```js
+import { DefaultAzureCredential } from '@azure/identity';
+import { BlobServiceClient } from '@azure/storage-blob';
+import { createTar } from 'azure-tar';
+
+const service = new BlobServiceClient(
+  'https://<account>.blob.core.windows.net',
+  new DefaultAzureCredential(),
+);
+
+const result = await createTar({
+  container: service.getContainerClient('my-container'),
+  files: ['a/file.txt', 'b/file.bin'],
+  targetKey: 'archive.tar',
+});
+```
+
+All source blobs and the target must be in the same container for `0.1.0`. If `targetKey` already exists, it is overwritten by the commit.
 
 ## How it works
 
-For each input object, `gcs-tar` uploads a 512-byte tar header. Padding (0–511 bytes) is assembled from cached zero-byte building blocks, and the archive ends with two 512-byte zero blocks. All parts are then composed server-side:
+For each input blob, `azure-tar` plans tar blocks in order:
 
 ```
-┌──────────┐  ┌──────────────┐  ┌────────┐
-│  header  │  │  source file │  │  pad   │  …  × N files  …  end-blocks
-│  512 B   │  │   (in-place) │  │ 0-511B │
-└──────────┘  └──────────────┘  └────────┘
-     ▲              ▲               ▲
-  uploaded      already in        cached
-  as object     source bucket     zero-fill
+┌──────────┐  ┌───────────────────────┐  ┌────────┐  … × N blobs …  ┌────────────┐
+│  header  │  │ source blob ranges    │  │  pad   │                 │ end blocks │
+│  512 B   │  │ (server-side ranges)  │  │ 0-511B │                 │ 2 × 512 B  │
+└──────────┘  └───────────────────────┘  └────────┘                 └────────────┘
+     │                  │                      │                          │
+     ▼                  ▼                      ▼                          ▼
+  local             stageBlockFromURL       local bytes               local bytes
+  stageBlock        (source URL + range)     stageBlock                stageBlock
+     └──────────────────┴──────────────────────┴──────────────────────────┘
+                                  │
+                                  ▼
+                         commitBlockList (ordered IDs)
 ```
 
-If the resulting part list exceeds 32 entries, `gcs-tar` composes it in parallel batches at each level of a merge tree until a single object remains. Intermediate compose objects and headers are removed on a best-effort basis when the call finishes.
-
-Pad lookups are cached for the duration of a run, so each distinct padding size is resolved with a single existence check (and compose, if needed) no matter how many files share it. Metadata lookups, header uploads, and compose batches run with bounded internal concurrency (tunable via the `concurrency` option), so large archives neither flood the API with simultaneous requests nor upload parts strictly one at a time.
+- Local tar bytes (headers, LongLink records, zero padding, end blocks) are coalesced into local blocks and uploaded with `stageBlock`.
+- Source data becomes copy blocks and is copied server-side with `stageBlockFromURL`.
+- Block IDs are fixed-width deterministic base64 IDs.
+- The final blob is only visible once `commitBlockList` succeeds; block completion order does not affect tar order.
+- Intermediate segment blobs are used only when needed and are deleted best-effort after the target commit.
 
 ## Compatibility
 
-gcs-tar requires Node.js 18 or newer and supports `@google-cloud/storage` v7, v8, and v9.
-
-- `@google-cloud/storage` v8 and v9 require Node.js 22 or newer. On Node.js 18 and 20, use v7 (`npm install @google-cloud/storage@^7`).
-
-CI runs unit tests on Node.js 18, 20, 22, 24, and 26, and runs the integration suite against `@google-cloud/storage` v7, v8, and v9.
+- Node.js `>=22`
+- `@azure/storage-blob` `^12.34.0` as a peer dependency
+- Azurite Blob service `3.38.0` for integration tests
 
 ## API
 
 ### `createTar(opts)`
 
-Creates a tar archive from GCS objects and returns its metadata.
+Creates a tar archive from Azure blobs and returns its metadata.
 
 | Option | Type | Required | Default | Description |
 |--------|------|----------|---------|-------------|
-| `bucket` | `Bucket` | yes | — | GCS `Bucket` instance containing all sources and the target |
-| `files` | `(string \| TarFileSpec)[]` | yes | — | Objects to include in the archive, in order |
-| `targetKey` | `string` | yes | — | Destination key for the `.tar` object |
-| `workPrefix` | `string` | no | `"tmp/gcs-tar/"` | Prefix for temporary headers and intermediate compose objects |
-| `padPrefix` | `string` | no | `"tmp/gcs-tar-pad/"` | Prefix for cached zero-fill pad objects; derived from `workPrefix` |
-| `validation` | `boolean` | no | `true` | Enable CRC32C integrity validation on uploaded objects |
-| `lowMemory` | `boolean` | no | `false` | Resolve and compose files page by page |
-| `largeFileSupport` | `boolean` | no | `true` | Use GNU base-256 encoding for entries of 8 GiB or larger |
-| `concurrency` | `number \| { metadata?, uploads?, compose? }` | no | `16 / 8 / 8` | Caps concurrent GCS requests per phase |
+| `container` | `ContainerClient` | yes | — | Azure `ContainerClient` containing sources and target |
+| `files` | `(string \| TarFileSpec)[]` | yes | — | Blob names to include, in order |
+| `targetKey` | `string` | yes | — | Destination blob name for the `.tar` |
+| `workPrefix` | `string` | no | `"tmp/azure-tar/"` | Prefix for intermediate segment blobs when needed |
+| `lowMemory` | `boolean` | no | `false` | Resolve metadata page by page and commit page segments |
+| `validation` | `boolean` | no | `true` | Enable supported MD5 checks during staging |
+| `largeFileSupport` | `boolean` | no | `true` | Use GNU base-256 encoding for entries >= 8 GiB |
+| `blockSize` | `number` | no | `268435456` (256 MiB) | Maximum source copy range in bytes; max 4,000 MiB |
+| `concurrency` | `number \| { metadata?, uploads?, copies? }` | no | `16 / 8 / 8` | Caps concurrent Azure work per phase |
 
-If `padPrefix` is not set, it defaults to `<workPrefix without trailing slash>-pad/`.
+**Returns** `Promise<TarResult>`:
 
-**Returns** `Promise<{ key: string, size: string, crc32c: string }>` — the target key and its GCS metadata. `size` is returned as a decimal string; `crc32c` is the object's base64 CRC32C checksum.
+```ts
+type TarResult = {
+  key: string;
+  size: number;
+  etag: string;
+  lastModified: Date;
+  versionId?: string;
+};
+```
 
-#### File specs
+### File specs
 
-Each entry in `files` is either a GCS object key (metadata is fetched automatically) or a spec object:
+Each `files` entry is either a blob name (metadata is fetched automatically) or:
 
 ```js
 {
-  name: 'path/to/file',
-  size: 12345,           // optional
-  mtime: new Date(),     // optional
+  name: 'path/to/blob.bin',
+  size: 12345,       // optional; skips metadata fetch when provided
+  mtime: new Date(), // optional; defaults to now when size is provided
 }
 ```
 
-- When `size` is omitted, `size` and `updated` time are read from GCS metadata (an explicit `mtime` is used only as a fallback for the timestamp).
-- When `size` is provided, no metadata request is made, and `mtime` defaults to the current time.
+When `name` matches a blob with a non-ASCII path, pass the raw blob name. When `size` is omitted, metadata (`contentLength`, `lastModified`, `etag`, `versionId`, `contentMD5`) is fetched from Azure.
 
-#### Validation
+### Validation
 
-Config and file specs are validated before any GCS requests are made. Each entry must be a non-empty string or an object with a non-empty `name`; `size`, when provided, must be a non-negative safe integer; `mtime`, when provided, must be a valid `Date`; `targetKey` must be a non-empty string; `workPrefix` and `padPrefix`, when provided, must be strings; and `concurrency`, when provided, must be a positive integer or an object of positive integers. Invalid values throw `TarGcsError` with `ErrCode.INVALID_CONFIG` and a `detail.field` naming the offending option.
+Config and file specs are validated before any Azure requests:
 
-#### Low-memory mode
+- `container` must be an object / `ContainerClient`;
+- `targetKey` must be a non-empty string;
+- `files` must be an array of non-empty blob names or specs with non-empty `name`;
+- `size`, when provided, must be a non-negative safe integer;
+- `mtime`, when provided, must be a valid `Date`;
+- `workPrefix`, when provided, must be a string;
+- `blockSize`, when provided, must be a positive integer no greater than 4,000 MiB;
+- `concurrency` must be a positive integer or an object with `metadata`, `uploads`, and/or `copies` positive integers.
 
-With `lowMemory: true`, `files` is processed in pages of 500 entries. Each page is composed into an intermediate segment using the same merge tree, and the segments are stitched into the final archive. This bounds metadata memory usage and keeps every compose request within GCS's 32-source limit.
+Invalid values throw `TarAzureError` with `ErrCode.INVALID_CONFIG` and `detail.field` naming the offending option.
 
-#### Concurrency
+#### Validation / checksums
 
-`concurrency` controls how many GCS requests run at once. A positive integer applies the same cap to all three phases; an object tunes them separately (`metadata` lookups, header/part `uploads`, and `compose` batches). Defaults are `16`, `8`, and `8`. Raise them to speed up very large archives, or lower them to reduce load on the project.
+With `validation: true` (default):
 
-#### Large files
+- **Local staged blocks** send `transactionalContentMD5` (MD5 of the block bytes).
+- **Full-blob source copies** send `sourceContentMD5` when Azure's `Get Blob Properties` returns `contentMD5`.
+- **Partial source ranges** do not send `sourceContentMD5`, because the blob-level MD5 does not represent a range.
 
-Tar's classic octal size field supports up to 8,589,934,591 bytes (just under 8 GiB) per entry. With `largeFileSupport: true` (default), larger entries use GNU base-256 encoding, supported by GNU tar and bsdtar but not by some strict or legacy tar readers. Set `largeFileSupport: false` to reject such entries with `ErrCode.FILE_TOO_LARGE` instead. This limit applies per entry; the total archive is bounded by GCS's 5 TiB object limit.
+Azure also supports CRC64 options, but `azure-tar` does not calculate CRC64. `Get Blob Properties` only returns `contentMD5` for blobs stored with one. Requests without those properties still produce valid tar bytes; set `validation: false` to omit checksum options entirely.
+
+### Low-memory mode and segments
+
+With `lowMemory: true`, metadata is resolved in pages of 500 entries by default. Each page is planned and committed as one or more intermediate segment blobs under `workPrefix`, then the final target is assembled by copying segment ranges server-side and committing the final block list.
+
+Even without `lowMemory`, if an archive would require more than **50,000 committed blocks** (or exceed the current segment plan buffer), `azure-tar` switches to segment staging automatically and stitches segments through one or more hierarchy levels until the final block list fits within Azure limits.
+
+### Concurrency
+
+`concurrency` controls in-flight requests per phase:
+
+- `metadata`: `Get Blob Properties` requests
+- `uploads`: local `stageBlock` requests
+- `copies`: `stageBlockFromURL` requests
+
+Defaults are `16`, `8`, and `8`. A positive integer applies the same limit to all phases. After the first staging failure, neither local uploads nor source copies dispatch new work; in-flight requests settle before the error is thrown.
+
+### Large files and Azure block limits
+
+Tar's octal size field supports entries up to 8 GiB minus 1 byte. With `largeFileSupport: true` (default), larger entries use GNU base-256 encoding, supported by GNU tar and bsdtar but not all legacy readers. Set it to `false` to reject entries >= 8 GiB with `ErrCode.FILE_TOO_LARGE`.
+
+Azure block limits enforced/documented by this library:
+
+| Limit | Value |
+|-------|-------|
+| Max committed blocks per blob | 50,000 |
+| Max uncommitted blocks per blob | 100,000 |
+| Max block size | 4,000 MiB on current service versions |
+| Default copy block size | 256 MiB (`blockSize`) |
+| Max block blob size | ~190.7 TiB with 4,000 MiB blocks × 50,000 blocks |
 
 ## Errors
 
-`TarGcsError` is thrown for invalid configuration and invalid tar metadata. It extends `Error` and exposes:
+`TarAzureError` is thrown for invalid configuration, invalid tar sizes, archive/block-limit failures, and internal auth token errors. It extends `Error` and exposes:
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `name` | `string` | Always `"TarGcsError"` |
+| `name` | `string` | Always `"TarAzureError"` |
 | `code` | `ErrCodeValue` | One of the codes below |
 | `detail` | `Record<string, unknown>` | Structured context about the failure |
 
 | Code | `ErrCode` property | When it is thrown |
 |------|--------------------|-------------------|
-| `ERR_INVALID_CONFIG` | `INVALID_CONFIG` | Missing or invalid config or file specs; `detail.field` names the offending option |
+| `ERR_INVALID_CONFIG` | `INVALID_CONFIG` | Missing or invalid config or file specs; `detail.field` names the option |
 | `ERR_INVALID_SIZE` | `INVALID_SIZE` | An entry size is negative or not a safe integer |
-| `ERR_FILE_TOO_LARGE` | `FILE_TOO_LARGE` | An entry exceeds the octal size limit with `largeFileSupport: false` |
+| `ERR_FILE_TOO_LARGE` | `FILE_TOO_LARGE` | An entry exceeds the octal size limit with `largeFileSupport: false`, or an archive exceeds block limits |
 
-Batched compose failures throw an `AggregateError` whose `errors` array contains each underlying GCS error; single-batch compose failures and all other GCS API errors propagate unchanged.
+Azure SDK/API errors (auth, permissions, missing containers/blobs, archive-tier source rejection, lease/immutability conflicts, network failures) propagate **unwrapped** so callers can inspect `code`, `statusCode`, `details`, and other SDK fields.
 
-## Operational limits
+On staging or commit failure, cleanup is best-effort:
 
-`createTar` relies on the GCS compose API, which imposes constraints beyond this library:
+- segment blobs created by the run are deleted by known key with `deleteIfExists`;
+- the target is never deleted if it existed beforehand;
+- if the target did not exist and commit failed, the target is best-effort deleted;
+- uncommitted blocks are left to Azure's eventual garbage collection (typically about a week after last block activity).
 
-- **Same bucket:** all source objects and the target must live in the bucket passed as `bucket`.
-- **Same storage class:** all source objects must share one storage class; GCS compose rejects mixed classes. Temporary headers and pads are uploaded using the bucket's default storage class, so sources using a different class will fail to compose. Use a bucket whose default class matches the sources, or keep sources in the bucket's default class.
-- **Non-Standard classes:** composing Nearline, Coldline, or Archive objects can incur retrieval and early-deletion charges, and temporary objects inherit the same class. GCS recommends Standard storage for compose operations.
-- **Maximum size:** the final tar is limited to 5 TiB, GCS's maximum object size.
-- **Source immutability:** do not overwrite or delete source objects while `createTar` is running. Headers are built from metadata fetched before compose and source generations are not pinned, so modifying a source can produce an invalid archive.
-- **Versioning and soft delete:** cleanup is best-effort. With Object Versioning or soft delete enabled, deleted temporary objects may become noncurrent or soft-deleted and continue to incur storage costs. Configure lifecycle rules on `workPrefix` and `padPrefix` (see [Cleanup](#cleanup)).
+## Operational limits and permissions
 
-### Permissions
-
-The caller needs the following IAM permissions:
-
-| Permission | Required for |
-|------------|--------------|
-| `storage.objects.get` | Reading source object metadata |
-| `storage.objects.create` | Uploading headers, pads, and the target |
-| `storage.objects.delete` | Cleaning up temporary objects and overwriting an existing target |
-| `storage.objects.list` | Discovering existing pad objects |
-
-A role such as `roles/storage.objectUser` grants all of these permissions.
+- **Same container:** all sources and the target must be in the same container in `0.1.0`. Cross-container/account source URL/auth support is not exposed yet.
+- **Source auth for `Put Block From URL`:** `azure-tar` derives source access from the `ContainerClient` credential:
+  - Shared-key/connection-string clients: generates a short-lived read SAS URL for each source (default 1 hour).
+  - `TokenCredential` clients: acquires a storage token with `https://storage.azure.com/.default` and sends Bearer `sourceAuthorization`.
+  - Public/anonymous clients: uses the blob URL as-is.
+- **Source versioning:** when `Get Blob Properties` returns a `versionId`, copy blocks pin that version in the source URL. Azure SDK `12.34` does not expose source `If-Match` conditions on `stageBlockFromURL`, so ETags are retained in metadata but not sent as copy conditions. Do not modify/delete sources during a run when versioning is disabled.
+- **Archive tier:** `Put Block From URL` fails for source blobs in the `archive` tier; rehydrate sources first. The Azure error is passed through.
+- **Cross-region/cross-account copies:** not specially optimized; server-side copies can incur egress/transaction charges. Only same-container sources are supported initially.
+- **Costs:** staging/copying charges destination write transactions and source read transactions; intermediate segment blobs and uncommitted blocks add storage/transaction costs until cleaned/GC'd.
+- **Leases/conditions:** no lease or conditional-header options are exposed in `0.1.0`; Azure lease/immutability failures surface as SDK errors.
+- **Permissions:** the caller needs read access to source blobs plus write/delete access to the destination container. A role such as `Storage Blob Data Contributor` grants `get`, `put`, and `delete`. The library does **not** require blob listing (`list`) permission because cleanup uses known segment keys. For SharedKey/SAS source copies, the source SAS needs read permission; for Entra, the identity needs read on sources and write/delete on destination.
 
 ## Cleanup
 
-`createTar` creates temporary objects under `workPrefix` (default `tmp/gcs-tar/`) — headers and intermediate merges — and cached zero-fill objects under `padPrefix` (default `tmp/gcs-tar-pad/`, including the `sz/` cache). Work objects are cleaned up on a best-effort basis; cached pad objects are intentionally kept for reuse across runs. Neither is guaranteed to be removed automatically.
+`createTar` only writes temporary (intermediate segment) blobs under `workPrefix` (default `tmp/azure-tar/`) when segment staging is required. No persistent pad objects are created.
 
-Configure a **lifecycle rule** on the bucket to delete both prefixes after 24 hours:
-
-| Prefix | Rule |
-|--------|------|
-| `tmp/gcs-tar/` | Delete objects older than 24 hours |
-| `tmp/gcs-tar-pad/` | Delete objects older than 24 hours |
-
-If you customize `workPrefix` or `padPrefix`, apply the same rules to your custom prefixes.
+- Segment blobs are deleted with `deleteIfExists` using tracked keys (no list permission).
+- If cleanup fails, configure an Azure lifecycle management rule on `workPrefix` to delete leftover blobs.
+- Uncommitted blocks from failed stage operations are garbage-collected by Azure eventually, not immediately.
+- On failure, pre-existing target blobs are preserved; newly created targets are best-effort deleted when commit failed.
 
 ## TypeScript
 
-TypeScript declarations are generated from the source JSDoc and published with the package (`types` and `exports.types`), so both TypeScript and JavaScript consumers get autocomplete and type checking. The package exports `createTar`, `TarGcsError`, `ErrCode`, and the types `TarGcsConfig`, `TarFileSpec`, `TarConcurrency`, and `ErrCodeValue`.
+Declarations are generated from source JSDoc and published with the package (`types` / `exports.types`). Public exports include:
+
+- `createTar`
+- `TarAzureError`
+- `ErrCode`
+- types: `TarAzureConfig`, `TarFileSpec`, `TarConcurrency`, `TarResult`, `ResolvedConfig`, `AzureContainer`, `AzureBlobInfo`, `ErrCodeValue`
+
+## Development and testing
+
+```bash
+npm ci
+npm run typecheck
+npm run test:unit
+npm run build
+npm run test:types
+```
+
+Integration tests use Azurite:
+
+```bash
+docker compose up -d azurite
+# wait until port 10000 is accepting connections
+npm run test:integration
+docker compose down -v
+```
+
+### Sandbox
+
+The `sandbox/` directory contains a small example script. Set:
+
+- `AZURE_STORAGE_CONNECTION_STRING` for a connection string (including local Azurite), or
+- `AZURE_STORAGE_ACCOUNT_URL` with `DefaultAzureCredential` for Entra ID,
+- `TAR_AZURE_CONTAINER` for the container name,
+- `TAR_AZURE_TARGET` for the target tar name (optional),
+- `TAR_AZURE_FILES` as a comma-separated list of blob names (or edit `FILES` in `sandbox/test.js`).
 
 ## License
 
