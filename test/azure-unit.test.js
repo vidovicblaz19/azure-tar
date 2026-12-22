@@ -14,6 +14,7 @@ import {
   resolveFiles,
   resolveFilesPaged,
 } from '../src/azure.js';
+import { TarAzureError } from '../src/errors.js';
 
 /**
  * @param {FakeContainer} container
@@ -344,7 +345,9 @@ describe('getSourceCopyAccess', () => {
 
     await assert.rejects(
       getSourceCopyAccess(asContainer(container), 'source.txt'),
-      /Failed to acquire an access token/,
+      (err) =>
+        err instanceof TarAzureError &&
+        /Failed to acquire an access token/.test(err.message),
     );
   });
 

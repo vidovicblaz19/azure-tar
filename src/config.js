@@ -31,7 +31,7 @@ export { DEFAULT_BLOCK_SIZE, MAX_BLOCK_SIZE } from './limits.js';
  * @property {string}                targetKey   - Destination blob name for the .tar file (required)
  * @property {string}                [workPrefix] - Shared work prefix for intermediate segments (default "tmp/azure-tar/")
  * @property {boolean}               [lowMemory] - Process files in pages (default false)
- * @property {boolean}               [validation] - Enable integrity validation on staged blocks (default true)
+ * @property {boolean}               [validation] - Enable MD5 checks where Azure supports them: transactionalContentMD5 for local staged blocks and sourceContentMD5 for full-blob copies (default true)
  * @property {boolean}               [largeFileSupport] - Use GNU base-256 for entries >= 8 GiB (default true; requires a reader that supports the GNU extension)
  * @property {number}                [blockSize] - Server-side copy block size in bytes (default 256 MiB; max 4,000 MiB)
  * @property {number|TarConcurrency} [concurrency] - Cap concurrent Azure work per phase (default 16/8/8)
@@ -164,6 +164,17 @@ export function resolveConfig(userOpts) {
     throw new TarAzureError(
       `Missing required config: ${missing.join(', ')}.`,
       { code: ErrCode.INVALID_CONFIG, detail: { missing } },
+    );
+  }
+
+  if (
+    userOpts.container === null ||
+    typeof userOpts.container !== 'object' ||
+    Array.isArray(userOpts.container)
+  ) {
+    throw invalidConfig(
+      'container must be an Azure ContainerClient instance.',
+      { field: 'container', received: typeof userOpts.container },
     );
   }
 

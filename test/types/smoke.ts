@@ -2,34 +2,37 @@
 // Run with `npm run test:types` after `npm run build:types`.
 import {
   createTar,
-  TarGcsError,
+  TarAzureError,
   ErrCode,
   type ErrCodeValue,
   type TarConcurrency,
   type TarFileSpec,
-  type TarGcsConfig,
-} from 'gcs-tar';
-import type { Bucket } from '@google-cloud/storage';
+  type TarAzureConfig,
+  type TarResult,
+} from 'azure-tar';
+import type { ContainerClient } from '@azure/storage-blob';
 
-const bucket = null as unknown as Bucket;
+const container = null as unknown as ContainerClient;
 
-const concurrency: TarConcurrency = { metadata: 8, uploads: 4, compose: 2 };
+const concurrency: TarConcurrency = { metadata: 8, uploads: 4, copies: 2 };
 const spec: TarFileSpec = { name: 'a/b.txt', size: 3, mtime: new Date(0) };
-const config: TarGcsConfig = {
-  bucket,
+const config: TarAzureConfig = {
+  container,
   files: ['a/b.txt', spec],
   targetKey: 'archive.tar',
+  blockSize: 1024 * 1024,
   concurrency,
 };
 
 const code: ErrCodeValue = ErrCode.INVALID_SIZE;
-const error = new TarGcsError('boom', {
+const error = new TarAzureError('boom', {
   code: ErrCode.INVALID_CONFIG,
   detail: { cause: 'test' },
 });
 const detail: Record<string, unknown> = error.detail;
 
 export async function smoke(): Promise<string> {
-  const { key, size, crc32c } = await createTar(config);
-  return `${key}:${size}:${crc32c}:${code}:${detail.cause}`;
+  const result: TarResult = await createTar(config);
+  const { key, size, etag, lastModified, versionId } = result;
+  return `${key}:${size}:${etag}:${lastModified.toISOString()}:${versionId ?? ''}:${code}:${detail.cause}`;
 }

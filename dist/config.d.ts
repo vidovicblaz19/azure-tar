@@ -60,7 +60,7 @@ export type TarAzureConfig = {
      */
     lowMemory?: boolean | undefined;
     /**
-     * - Enable integrity validation on staged blocks (default true)
+     * - Enable MD5 checks where Azure supports them: transactionalContentMD5 for local staged blocks and sourceContentMD5 for full-blob copies (default true)
      */
     validation?: boolean | undefined;
     /**

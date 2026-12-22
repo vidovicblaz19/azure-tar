@@ -8,6 +8,7 @@ import {
   mapLimit,
   METADATA_CONCURRENCY,
 } from './concurrency.js';
+import { TarAzureError } from './errors.js';
 
 /**
  * @typedef {import('@azure/storage-blob').ContainerClient} AzureContainer
@@ -182,7 +183,10 @@ export async function getSourceCopyAccess(container, blobName, opts = {}) {
       /** @type {import('@azure/core-auth').TokenCredential} */ (credential);
     const token = await tokenCredential.getToken(StorageOAuthScopes);
     if (!token || !token.token) {
-      throw new Error('Failed to acquire an access token for Azure source copy authorization.');
+      throw new TarAzureError(
+        'Failed to acquire an access token for Azure source copy authorization.',
+        { detail: { reason: 'empty-token' } },
+      );
     }
     return {
       sourceUrl: client.url,
