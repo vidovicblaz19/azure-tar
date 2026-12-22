@@ -1,0 +1,186 @@
+import { DEFAULT_BLOCK_SIZE } from './config.js';
+import { encodeHeader, encodeLongLinkHeader, pad512 } from './tar.js';
+
+/**
+ * @typedef {import('./azure.js').AzureBlobInfo} AzureBlobInfo
+ */
+
+/**
+ * @typedef {object} LocalBlock
+ * @property {'local'} kind
+ * @property {string} blockId
+ * @property {Buffer} bytes
+ */
+
+/**
+ * @typedef {object} CopyBlock
+ * @property {'copy'} kind
+ * @property {string} blockId
+ * @property {string} blobName
+ * @property {number} offset
+ * @property {number} count
+ * @property {string} [etag]
+ * @property {string} [versionId]
+ */
+
+/** @typedef {LocalBlock | CopyBlock} PlannedBlock */
+
+/**
+ * @typedef {object} PlanOptions
+ * @property {boolean} [largeFileSupport] - Use GNU base-256 for entries >= 8 GiB (default true)
+ * @property {number} [blockSize] - Maximum source copy block size in bytes (default 256 MiB)
+ * @property {number} [maxLocalBlockSize] - Internal cap for coalesced local blocks (default 4 MiB)
+ */
+
+/** Maximum bytes combined into one staged local block. */
+export const MAX_LOCAL_BLOCK_SIZE = 4 * 1024 * 1024;
+
+/**
+ * Create a fixed-width base64 block ID.
+ *
+ * The encoded ID is always 16 characters (12 raw bytes): one kind byte,
+ * three reserved zero bytes, and an 8-byte big-endian counter.
+ *
+ * @param {number} index
+ * @param {'local'|'copy'} kind
+ * @returns {string}
+ */
+export function makeBlockId(index, kind) {
+  if (!Number.isInteger(index) || index < 0) {
+    throw new RangeError(`Block index must be a non-negative integer, got ${index}.`);
+  }
+
+  const buf = Buffer.alloc(12);
+  buf[0] = kind === 'local' ? 1 : 2;
+  buf.writeBigUInt64BE(BigInt(index), 4);
+  return buf.toString('base64');
+}
+
+/**
+ * Plan an ordered Azure block list for a tar archive.
+ *
+ * Local tar bytes (headers, LongLink records, padding, end blocks) are
+ * coalesced into local blocks. Source data becomes copy blocks split at
+ * `blockSize`. The end-of-archive marker is always two 512-byte zero blocks.
+ *
+ * @param {AzureBlobInfo[]} files
+ * @param {PlanOptions} [opts]
+ * @returns {PlannedBlock[]}
+ */
+export function buildBlockPlan(files, opts = {}) {
+  const largeFileSupport = opts.largeFileSupport ?? true;
+  const blockSize = opts.blockSize ?? DEFAULT_BLOCK_SIZE;
+  const maxLocalBlockSize = opts.maxLocalBlockSize ?? MAX_LOCAL_BLOCK_SIZE;
+
+  if (!Number.isInteger(blockSize) || blockSize < 1) {
+    throw new RangeError(`blockSize must be a positive integer, got ${blockSize}.`);
+  }
+  if (!Number.isInteger(maxLocalBlockSize) || maxLocalBlockSize < 1) {
+    throw new RangeError(
+      `maxLocalBlockSize must be a positive integer, got ${maxLocalBlockSize}.`,
+    );
+  }
+
+  /** @type {PlannedBlock[]} */
+  const blocks = [];
+  /** @type {Buffer[]} */
+  let localChunks = [];
+  let localLength = 0;
+  let blockIndex = 0;
+
+  /**
+   * @param {'local'|'copy'} kind
+   * @returns {string}
+   */
+  function allocateBlockId(kind) {
+    return makeBlockId(blockIndex++, kind);
+  }
+
+  function flushLocal() {
+    if (localLength === 0) return;
+    const bytes =
+      localChunks.length === 1
+        ? localChunks[0]
+        : Buffer.concat(localChunks, localLength);
+    blocks.push({
+      kind: 'local',
+      blockId: allocateBlockId('local'),
+      bytes,
+    });
+    localChunks = [];
+    localLength = 0;
+  }
+
+  /**
+   * @param {Buffer} bytes
+   */
+  function pushLocal(bytes) {
+    let offset = 0;
+    while (offset < bytes.length) {
+      const remaining = maxLocalBlockSize - localLength;
+      if (remaining === 0) {
+        flushLocal();
+        continue;
+      }
+      const take = Math.min(remaining, bytes.length - offset);
+      localChunks.push(
+        offset === 0 && take === bytes.length
+          ? bytes
+          : bytes.subarray(offset, offset + take),
+      );
+      localLength += take;
+      offset += take;
+      if (localLength >= maxLocalBlockSize) {
+        flushLocal();
+      }
+    }
+  }
+
+  for (const file of files) {
+    const nameBytes = Buffer.byteLength(file.name, 'utf8');
+
+    if (nameBytes >= 100) {
+      pushLocal(encodeLongLinkHeader(file.name));
+      const llBodyLen = pad512(nameBytes + 1);
+      const llBody = Buffer.alloc(llBodyLen);
+      llBody.write(file.name + '\0', 0, 'utf8');
+      pushLocal(llBody);
+    }
+
+    pushLocal(
+      encodeHeader(
+        { name: file.name, size: file.size, mtime: file.updated },
+        { largeFileSupport },
+      ),
+    );
+
+    if (file.size > 0) {
+      flushLocal();
+      for (let offset = 0; offset < file.size; offset += blockSize) {
+        const count = Math.min(blockSize, file.size - offset);
+        /** @type {CopyBlock} */
+        const block = {
+          kind: 'copy',
+          blockId: allocateBlockId('copy'),
+          blobName: file.name,
+          offset,
+          count,
+        };
+        if (file.etag !== undefined) block.etag = file.etag;
+        if (file.versionId !== undefined) block.versionId = file.versionId;
+        blocks.push(block);
+      }
+    }
+
+    const padLen = pad512(file.size) - file.size || 0;
+    if (padLen > 0) {
+      pushLocal(Buffer.alloc(padLen));
+    }
+  }
+
+  // Two 512-byte zero blocks terminate the archive.
+  pushLocal(Buffer.alloc(1024));
+  flushLocal();
+
+  return blocks;
+}

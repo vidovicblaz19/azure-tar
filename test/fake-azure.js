@@ -93,6 +93,7 @@ export class FakeBlobClient {
    */
   async stageBlock(blockId, body, contentLength, options) {
     return this.container.track('uploads', async () => {
+      await this.container.waitForBlock(blockId);
       const data =
         typeof body === 'string'
           ? Buffer.from(body)
@@ -123,6 +124,7 @@ export class FakeBlobClient {
    */
   async stageBlockFromURL(blockId, sourceURL, offset = 0, count, options) {
     return this.container.track('copies', async () => {
+      await this.container.waitForBlock(blockId);
       this.container.copyCalls.push({
         name: this.name,
         blockId,
@@ -248,6 +250,8 @@ export class FakeContainer {
     this.deleteCalls = [];
     /** @type {string[]} */
     this.metadataCalls = [];
+    /** @type {Map<string, number>} */
+    this.blockDelays = new Map();
     this.updated = new Date('2026-01-01T00:00:00Z');
     /** @type {Record<FakePhase, number>} */
     this.inFlight = { metadata: 0, uploads: 0, copies: 0 };
@@ -337,6 +341,17 @@ export class FakeContainer {
       throw new Error(`Unexpected blob URL for container ${this.name}`);
     }
     return decoded.slice(index + marker.length);
+  }
+
+  /**
+   * @param {string} blockId
+   * @returns {Promise<void>}
+   */
+  async waitForBlock(blockId) {
+    const delay = this.blockDelays.get(blockId) ?? 0;
+    if (delay > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
   }
 
   /**
