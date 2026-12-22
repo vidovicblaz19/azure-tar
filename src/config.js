@@ -1,15 +1,12 @@
 import { TarAzureError, ErrCode } from './errors.js';
 import { DEFAULT_CONCURRENCY } from './concurrency.js';
+import { DEFAULT_BLOCK_SIZE, MAX_BLOCK_SIZE } from './limits.js';
+
+export { DEFAULT_BLOCK_SIZE, MAX_BLOCK_SIZE } from './limits.js';
 
 /**
  * @typedef {import('./azure.js').AzureContainer} AzureContainer
  */
-
-/** Default server-side copy block size (256 MiB). */
-export const DEFAULT_BLOCK_SIZE = 256 * 1024 * 1024;
-
-/** Maximum supported block size (4,000 MiB). */
-export const MAX_BLOCK_SIZE = 4000 * 1024 * 1024;
 
 /**
  * @typedef {object} TarFileSpec

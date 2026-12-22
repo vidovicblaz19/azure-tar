@@ -1,4 +1,4 @@
-import { DEFAULT_BLOCK_SIZE } from './config.js';
+import { DEFAULT_BLOCK_SIZE, MAX_BLOCK_SIZE } from './limits.js';
 import { encodeHeader, encodeLongLinkHeader, pad512 } from './tar.js';
 
 /**
@@ -21,6 +21,7 @@ import { encodeHeader, encodeLongLinkHeader, pad512 } from './tar.js';
  * @property {number} count
  * @property {string} [etag]
  * @property {string} [versionId]
+ * @property {Uint8Array} [sourceContentMD5] - MD5 for full-blob copies when available
  */
 
 /** @typedef {LocalBlock | CopyBlock} PlannedBlock */
@@ -30,6 +31,8 @@ import { encodeHeader, encodeLongLinkHeader, pad512 } from './tar.js';
  * @property {boolean} [largeFileSupport] - Use GNU base-256 for entries >= 8 GiB (default true)
  * @property {number} [blockSize] - Maximum source copy block size in bytes (default 256 MiB)
  * @property {number} [maxLocalBlockSize] - Internal cap for coalesced local blocks (default 4 MiB)
+ * @property {boolean} [includeEndBlocks] - Append the 1024-byte end marker (default true)
+ * @property {number} [startIndex] - Starting block ID counter (default 0)
  */
 
 /** Maximum bytes combined into one staged local block. */
@@ -71,13 +74,25 @@ export function buildBlockPlan(files, opts = {}) {
   const largeFileSupport = opts.largeFileSupport ?? true;
   const blockSize = opts.blockSize ?? DEFAULT_BLOCK_SIZE;
   const maxLocalBlockSize = opts.maxLocalBlockSize ?? MAX_LOCAL_BLOCK_SIZE;
+  const includeEndBlocks = opts.includeEndBlocks ?? true;
+  const startIndex = opts.startIndex ?? 0;
 
   if (!Number.isInteger(blockSize) || blockSize < 1) {
     throw new RangeError(`blockSize must be a positive integer, got ${blockSize}.`);
   }
+  if (blockSize > MAX_BLOCK_SIZE) {
+    throw new RangeError(
+      `blockSize ${blockSize} exceeds the maximum block size of ${MAX_BLOCK_SIZE} bytes.`,
+    );
+  }
   if (!Number.isInteger(maxLocalBlockSize) || maxLocalBlockSize < 1) {
     throw new RangeError(
       `maxLocalBlockSize must be a positive integer, got ${maxLocalBlockSize}.`,
+    );
+  }
+  if (!Number.isInteger(startIndex) || startIndex < 0) {
+    throw new RangeError(
+      `startIndex must be a non-negative integer, got ${startIndex}.`,
     );
   }
 
@@ -86,7 +101,7 @@ export function buildBlockPlan(files, opts = {}) {
   /** @type {Buffer[]} */
   let localChunks = [];
   let localLength = 0;
-  let blockIndex = 0;
+  let blockIndex = startIndex;
 
   /**
    * @param {'local'|'copy'} kind
@@ -168,6 +183,9 @@ export function buildBlockPlan(files, opts = {}) {
         };
         if (file.etag !== undefined) block.etag = file.etag;
         if (file.versionId !== undefined) block.versionId = file.versionId;
+        if (file.contentMD5 && offset === 0 && count === file.size) {
+          block.sourceContentMD5 = file.contentMD5;
+        }
         blocks.push(block);
       }
     }
@@ -178,8 +196,10 @@ export function buildBlockPlan(files, opts = {}) {
     }
   }
 
-  // Two 512-byte zero blocks terminate the archive.
-  pushLocal(Buffer.alloc(1024));
+  if (includeEndBlocks) {
+    // Two 512-byte zero blocks terminate the archive.
+    pushLocal(Buffer.alloc(1024));
+  }
   flushLocal();
 
   return blocks;

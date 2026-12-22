@@ -6,13 +6,7 @@
  * @throws {TarAzureError}
  */
 export function resolveConfig(userOpts: TarAzureConfig): ResolvedConfig;
-/**
- * @typedef {import('./azure.js').AzureContainer} AzureContainer
- */
-/** Default server-side copy block size (256 MiB). */
-export const DEFAULT_BLOCK_SIZE: number;
-/** Maximum supported block size (4,000 MiB). */
-export const MAX_BLOCK_SIZE: number;
+export type AzureContainer = import("./azure.js").AzureContainer;
 export type TarFileSpec = {
     /**
      * - Blob name in the container
@@ -97,4 +91,4 @@ export type ResolvedConfig = {
         copies: number;
     };
 };
-export type AzureContainer = import("./azure.js").AzureContainer;
+export { DEFAULT_BLOCK_SIZE, MAX_BLOCK_SIZE } from "./limits.js";
