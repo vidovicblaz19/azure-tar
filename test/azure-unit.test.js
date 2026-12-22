@@ -282,6 +282,23 @@ describe('getSourceCopyAccess', () => {
     assert.equal(options.permissions.toString(), 'r');
   });
 
+  it('recognizes shared-key credentials structurally across SDK copies', async () => {
+    const container = new FakeContainer();
+    container.credential = /** @type {any} */ ({
+      accountName: 'devstoreaccount1',
+      computeHMACSHA256: () => 'signature',
+    });
+    container.setBlob('source.txt', 'payload');
+
+    const access = await getSourceCopyAccess(
+      asContainer(container),
+      'source.txt',
+    );
+
+    assert.match(access.sourceUrl, /sig=fake-sig/);
+    assert.equal(container.sasCalls.length, 1);
+  });
+
   it('uses a one-hour default SAS expiry for shared-key clients', async () => {
     const container = new FakeContainer();
     container.credential = new StorageSharedKeyCredential(

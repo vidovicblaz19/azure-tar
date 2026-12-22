@@ -46,6 +46,23 @@ import { TarAzureError } from './errors.js';
 const DEFAULT_SOURCE_SAS_TTL_MS = 60 * 60 * 1000;
 
 /**
+ * Detect a shared-key credential without relying only on `instanceof`, so
+ * consumers with a duplicate copy of `@azure/storage-blob` still get SAS URLs.
+ *
+ * @param {unknown} credential
+ * @returns {boolean}
+ */
+function isSharedKeyCredential(credential) {
+  if (!credential || typeof credential !== 'object') return false;
+  if (credential instanceof StorageSharedKeyCredential) return true;
+  const candidate = /** @type {Record<string, unknown>} */ (credential);
+  return (
+    typeof candidate.accountName === 'string' &&
+    typeof candidate.computeHMACSHA256 === 'function'
+  );
+}
+
+/**
  * Fetch metadata for one blob using getProperties().
  *
  * @param {AzureContainer} container
@@ -167,7 +184,7 @@ export async function getSourceCopyAccess(container, blobName, opts = {}) {
     : baseClient;
   const credential = container.credential;
 
-  if (credential instanceof StorageSharedKeyCredential) {
+  if (isSharedKeyCredential(credential)) {
     const expiresOn =
       opts.expiresOn ??
       new Date(Date.now() + (opts.sasExpiryMs ?? DEFAULT_SOURCE_SAS_TTL_MS));
