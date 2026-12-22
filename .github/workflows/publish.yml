@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: ['18', '20', '22', '24', '26']
+        node-version: ['22', '24', '26']
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -39,77 +39,39 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: npm
       - run: npm ci
-      - run: npm run test:unit
-
-  peer:
-    name: peer (storage ${{ matrix.storage }}, node ${{ matrix.node-version }})
-    needs: typecheck
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - node-version: '18'
-            storage: '7'
-          - node-version: '22'
-            storage: '8'
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: ${{ matrix.node-version }}
-          cache: npm
-      - run: npm ci
-      - name: Install @google-cloud/storage ${{ matrix.storage }}
-        run: npm install --no-save --no-package-lock @google-cloud/storage@${{ matrix.storage }}
-      - name: Verify resolved peer version
-        run: |
-          INSTALLED=$(node -p "JSON.parse(require('fs').readFileSync('node_modules/@google-cloud/storage/package.json', 'utf8')).version")
-          echo "@google-cloud/storage $INSTALLED"
-          [[ "$INSTALLED" == ${{ matrix.storage }}.* ]] || { echo "::error::Expected @google-cloud/storage ${{ matrix.storage }}.x, got $INSTALLED"; exit 1; }
-      - run: npm run typecheck
       - run: npm run test:unit
 
   integration:
-    name: integration (storage ${{ matrix.storage }}, node ${{ matrix.node-version }})
     needs: typecheck
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - node-version: '24'
-            storage: '7'
-          - node-version: '22'
-            storage: '8'
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: ${{ matrix.node-version }}
+          node-version: '24'
           cache: npm
       - run: npm ci
-      - name: Install @google-cloud/storage ${{ matrix.storage }}
-        run: npm install --no-save --no-package-lock @google-cloud/storage@${{ matrix.storage }}
-      - name: Verify resolved peer version
+      - name: Start Azurite
+        run: docker compose up -d azurite
+      - name: Wait for Azurite
         run: |
-          INSTALLED=$(node -p "JSON.parse(require('fs').readFileSync('node_modules/@google-cloud/storage/package.json', 'utf8')).version")
-          echo "@google-cloud/storage $INSTALLED"
-          [[ "$INSTALLED" == ${{ matrix.storage }}.* ]] || { echo "::error::Expected @google-cloud/storage ${{ matrix.storage }}.x, got $INSTALLED"; exit 1; }
-      - name: Start GCS emulator
-        run: docker run -d -p 4443:4443 --name gcs-emulator fsouza/fake-gcs-server:1.56.1 -scheme http -backend memory
-      - name: Wait for emulator
-        run: until curl -sf http://localhost:4443/storage/v1/b; do sleep 1; done
+          for attempt in $(seq 1 60); do
+            if curl -s -o /dev/null http://127.0.0.1:10000/; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker compose logs azurite
+          exit 1
         timeout-minutes: 1
       - run: npm run test:integration
-      - name: Stop emulator
+      - name: Stop Azurite
         if: always()
-        run: docker rm -f gcs-emulator || true
+        run: docker compose down -v
 
   publish:
-    needs: [typecheck, unit, peer, integration]
+    needs: [typecheck, unit, integration]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -152,8 +114,8 @@ jobs:
           {
             echo "### npm staging complete"
             echo ""
-            echo "Staged \`gcs-tar@$VERSION\` for the \`${{ github.event.release.prerelease && 'next' || 'latest' }}\` dist-tag."
+            echo "Staged \`azure-tar@$VERSION\` for the \`${{ github.event.release.prerelease && 'next' || 'latest' }}\` dist-tag."
             echo ""
             echo "A maintainer must approve it with 2FA from the npm Staged Packages tab:"
-            echo "https://www.npmjs.com/package/gcs-tar"
+            echo "https://www.npmjs.com/package/azure-tar"
           } >> "$GITHUB_STEP_SUMMARY"
