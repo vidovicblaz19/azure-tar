@@ -1,8 +1,14 @@
 # azure-tar implementation plan
 
-Status: Draft for review
+Status: Draft for review — updated for `0.2.0`
 Baseline: `gcs-tar` 1.5.0 architecture copied into `../azure-tar`
-Target: `azure-tar@0.1.0`
+Target: `azure-tar@0.1.0` (initial release; current is `0.2.0`)
+
+> **Current (0.2.0):** default `workPrefix` is `__azure_tar__/`; target keys
+> equal to or under the resolved `workPrefix` or reserved `__azure_tar__` root
+> are rejected with `ErrCode.INVALID_CONFIG`; lifecycle policy examples target
+> `<container>/__azure_tar__/`; cleanup remains lifecycle-only with no runtime
+> deletions. The 0.1.0 default was `tmp/azure-tar/`.
 
 ## 1. Goal
 
@@ -49,7 +55,7 @@ The main architectural difference is that Azure has no `compose` API. Azure Bloc
 | Source/target location | Same container for initial release (matches GCS same-bucket rule; cross-container/account can be added later with explicit source URL/auth support) |
 | Public API | `createTar({ container, files, targetKey, ... })` |
 | File vocabulary | blob names instead of object keys; `TarFileSpec.name` stays the same shape |
-| Work prefix default | `"tmp/azure-tar/"` |
+| Work prefix default | `"__azure_tar__/"` |
 | Pad prefix | **Removed** — no persistent pad objects are required on Azure; zero padding is generated locally and/or coalesced into local blocks |
 | Concurrency phases | `metadata`, `uploads`, `copies` (replaces GCS `compose`; `uploads` = local `stageBlock`, `copies` = `stageBlockFromURL`) |
 | Result shape | `{ key, size: number, etag: string, lastModified: Date, versionId?: string }` (Azure has no crc32c; export `TarResult` type) |
@@ -157,7 +163,7 @@ These are hard constraints that must be reflected in code, tests, and README:
 | `src/tar.js` | Keep tar encoding algorithms (headers, LongLink, base-256, `pad512`) and swap error class/name to Azure. Remove/stop using `PAD_SIZES`/`decomposeBits` if Azure pad references are removed. Update unit tests accordingly. |
 | `src/concurrency.js` | Keep `mapLimit`; rename phase comments/constants from GCS compose to Azure staging/copies. Export defaults for `metadata` 16, `uploads` 8, `copies` 8 (or document final names). |
 | `src/errors.js` | Rename `TarGcsError` -> `TarAzureError`; update `name` and messages; remove GCS wording. Keep `ErrCode` (`INVALID_CONFIG`, `INVALID_SIZE`, `FILE_TOO_LARGE`); add Azure-specific code only if needed (e.g. block/range limit if not handled by segmentation). |
-| `src/config.js` | Replace `GcsBucket`/`TarGcsConfig` with `AzureContainer`/`TarAzureConfig`; required `container`, `files`, `targetKey`; `workPrefix` default `tmp/azure-tar/`; remove `padPrefix`; maybe add `blockSize` option or internal default; rename `concurrency.compose` -> `concurrency.copies`; update validation messages from GCS/object keys to Azure/container/blobs. |
+| `src/config.js` | Replace `GcsBucket`/`TarGcsConfig` with `AzureContainer`/`TarAzureConfig`; required `container`, `files`, `targetKey`; `workPrefix` default `__azure_tar__/`; reject targets inside `workPrefix` or reserved `__azure_tar__` root; remove `padPrefix`; maybe add `blockSize` option or internal default; rename `concurrency.compose` -> `concurrency.copies`; update validation messages from GCS/object keys to Azure/container/blobs. |
 | `src/gcs.js` | Replace with `src/azure.js` (or rewrite and delete `src/gcs.js`). Implement Azure client operations, metadata resolution, source URL/auth helper, stage local blocks, stage source ranges, segment planning/commit, cleanup. |
 | `src/pad.js` | Delete. Replace pad behavior with local zero-buffer generation/coalescing or staged zero block IDs in block planner. Update imports/tests. |
 | `src/index.js` | Rewrite orchestration for Azure block staging: resolve config, resolve files, build ordered block plan, stage blocks with bounded concurrency, commit target, handle lowMemory/segments/cleanup/result metadata. Rename internal types/functions; remove GCS-specific `resultMeta` fields (`crc32c`). |
@@ -407,7 +413,7 @@ Each phase should be reviewable and leave the repo in a testable state. Do not s
 ### Phase 3 — Rename core config/errors/types and remove GCS concepts
 
 - [x] Rename `TarGcsError` -> `TarAzureError`; update messages/naming.
-- [x] Rename `TarGcsConfig` -> `TarAzureConfig`; replace `bucket` with `container`; remove `padPrefix`; default `workPrefix: "tmp/azure-tar/"`; rename concurrency phase `compose` -> `copies` (update validation + types).
+- [x] Rename `TarGcsConfig` -> `TarAzureConfig`; replace `bucket` with `container`; remove `padPrefix`; default `workPrefix: "__azure_tar__/"` (0.2.0; 0.1.0 initially shipped `tmp/azure-tar/`); rename concurrency phase `compose` -> `copies` (update validation + types).
 - [x] Decide optional `blockSize` config value (exposed, default 256 MiB, max 4,000 MiB) and validate as positive integer; document internal default.
 - [x] Update `src/tar.js`, `src/concurrency.js`, `src/config.js`, `src/errors.js`, `src/index.js`, JSDoc typedefs, and `dist` source references to Azure naming; remove GCS-specific files/imports.
 - [x] Rewrite `test/tar-unit.test.js` validation/config tests and `test/concurrency-unit.test.js` for Azure names; keep tar encoding/LongLink/large-file-size tests.

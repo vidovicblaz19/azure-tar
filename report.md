@@ -2,7 +2,13 @@
 
 Status: analysis only — no source changes in this pass.
 
-Scope: current `azure-tar@0.1.0` state after folding `src/archive.js` into
+> **Current (0.2.0):** default `workPrefix` is `__azure_tar__/`; lifecycle
+> policies match `<container>/__azure_tar__/`; targets inside the work prefix or
+> reserved root are rejected; runtime cleanup remains removed. The `0.1.0`
+> findings below describe the reviewed snapshot; see README/CHANGELOG for the
+> current contract.
+
+Scope: `azure-tar@0.1.0` snapshot after folding `src/archive.js` into
 `src/index.js`. The review focuses on correctness under failure, Azure-specific
 edge cases, public API/type hygiene, maintainability, verbosity, and test gaps.
 
