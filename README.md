@@ -4,6 +4,10 @@ Create tar archives from Azure Blob Storage blobs using **server-side block stag
 
 Instead of downloading source blobs and building an archive locally, `azure-tar` stages small tar headers and padding locally, copies source blob byte ranges server-side with `Put Block From URL`, and commits the ordered block list with `Put Block List`. Source data is referenced in place, so archive size is bounded by Azure's block blob limits rather than client bandwidth.
 
+## Related package
+
+Using Google Cloud Storage instead of Azure Blob Storage? Use [`gcs-tar`](https://www.npmjs.com/package/gcs-tar) — the companion package that creates tar archives from GCS objects using server-side compose.
+
 ## Features
 
 - **Server-side source copies** — source blob bytes are never downloaded or re-uploaded by the client.
