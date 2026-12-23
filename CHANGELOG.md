@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.0.0
+
+First stable release of `azure-tar`.
+
+### Highlights
+
+- Creates tar archives in Azure Blob Storage using server-side block staging (`stageBlock`, `stageBlockFromURL`, `commitBlockList`) with zero source data transfer through the client.
+- Reserved `__azure_tar__/` default work prefix with segment blobs stored at `__azure_tar__/<run-uuid>/seg-l<level>-<index>`.
+- Rejects `targetKey` values equal to or under the configured `workPrefix` or reserved `__azure_tar__` root with `TarAzureError` / `ErrCode.INVALID_CONFIG`.
+- Lifecycle-only cleanup: no runtime deletion of segment or target blobs; Azure lifecycle policies expire segments.
+- Supports GNU LongLink names, GNU base-256 large files, MD5 validation, bounded concurrency, `AbortSignal` cancellation, and generated TypeScript declarations.
+- Verified against Azurite 3.38.0 integration tests and a real Azure Blob Storage account.
+
+### Changed since 0.2.0
+
+- No public API changes. Version promoted to `1.0.0` after real-Azure validation.
+
+### Migration from 0.1.x
+
+- 1.0.0 includes the breaking prefix and target-validation changes introduced in 0.2.0; see the 0.2.0 section below for migration steps.
+
 ## 0.2.0
 
 ### Breaking changes

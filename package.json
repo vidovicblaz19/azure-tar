@@ -1,6 +1,6 @@
 {
   "name": "azure-tar",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "description": "Create tar archives from Azure Blob Storage blobs using server-side block staging — zero data transfer, near-zero CPU",
   "type": "module",
   "main": "./dist/index.js",
