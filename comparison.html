@@ -1,0 +1,1125 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>gcs-tar vs azure-tar — Side-by-side comparison</title>
+  <style>
+    :root {
+      --bg: #f6f7fb;
+      --surface: #ffffff;
+      --ink: #18212f;
+      --muted: #5f6b7a;
+      --line: #dfe5ee;
+      --gcs: #1a73e8;
+      --gcs-soft: #e8f0fe;
+      --azure: #0078d4;
+      --azure-soft: #e6f3fb;
+      --same: #0e7c66;
+      --same-soft: #e6f5f1;
+      --diff: #9a5b00;
+      --diff-soft: #fff4df;
+      --radius: 14px;
+      --shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 8px 24px rgba(16, 24, 40, 0.06);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.55;
+      font-size: 15px;
+    }
+
+    a { color: var(--azure); }
+
+    code, pre {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    code {
+      font-size: 0.9em;
+      background: #f1f4f9;
+      border: 1px solid #e3e8f0;
+      border-radius: 5px;
+      padding: 0.1em 0.35em;
+    }
+
+    pre {
+      margin: 0;
+      padding: 14px 16px;
+      overflow-x: auto;
+      background: #101827;
+      color: #edf2f7;
+      border-radius: 10px;
+      font-size: 12.5px;
+      line-height: 1.55;
+    }
+
+    pre code {
+      background: transparent;
+      border: 0;
+      padding: 0;
+      color: inherit;
+      font-size: inherit;
+    }
+
+    .page {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 32px 24px 64px;
+    }
+
+    header.hero {
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #0b3b66 100%);
+      color: white;
+      border-radius: 22px;
+      padding: 36px;
+      box-shadow: var(--shadow);
+      position: relative;
+      overflow: hidden;
+    }
+
+    header.hero::after {
+      content: "";
+      position: absolute;
+      width: 420px;
+      height: 420px;
+      border-radius: 50%;
+      right: -120px;
+      top: -190px;
+      background: radial-gradient(circle, rgba(56, 189, 248, 0.28), transparent 65%);
+      pointer-events: none;
+    }
+
+    .eyebrow {
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      font-size: 12px;
+      font-weight: 700;
+      color: #93c5fd;
+      margin: 0 0 10px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(32px, 4.5vw, 54px);
+      line-height: 1.05;
+      letter-spacing: -0.035em;
+    }
+
+    .hero p.lede {
+      margin: 16px 0 0;
+      max-width: 900px;
+      color: #dbeafe;
+      font-size: 17px;
+    }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 22px;
+    }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid rgba(255,255,255,0.2);
+      background: rgba(255,255,255,0.08);
+      color: #eff6ff;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    nav.toc {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 20px 0 0;
+    }
+
+    nav.toc a {
+      color: #dbeafe;
+      text-decoration: none;
+      font-size: 12px;
+      border-bottom: 1px dashed rgba(219,234,254,0.45);
+    }
+
+    section {
+      margin-top: 30px;
+    }
+
+    h2 {
+      font-size: 24px;
+      letter-spacing: -0.02em;
+      margin: 0 0 6px;
+    }
+
+    h3 {
+      font-size: 16px;
+      margin: 0 0 10px;
+    }
+
+    .section-sub {
+      color: var(--muted);
+      margin: 0 0 16px;
+      max-width: 920px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 20px;
+      box-shadow: var(--shadow);
+    }
+
+    .card.gcs { border-top: 4px solid var(--gcs); }
+    .card.azure { border-top: 4px solid var(--azure); }
+
+    .provider-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .provider-title h3 { margin: 0; font-size: 20px; }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      border-radius: 999px;
+      padding: 3px 9px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+    }
+
+    .pill.gcs { color: var(--gcs); background: var(--gcs-soft); }
+    .pill.azure { color: var(--azure); background: var(--azure-soft); }
+    .pill.same { color: var(--same); background: var(--same-soft); }
+    .pill.diff { color: var(--diff); background: var(--diff-soft); }
+
+    ul.clean {
+      margin: 10px 0 0;
+      padding-left: 20px;
+    }
+
+    ul.clean li { margin: 6px 0; }
+
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: var(--surface);
+      box-shadow: var(--shadow);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 920px;
+    }
+
+    th, td {
+      text-align: left;
+      vertical-align: top;
+      padding: 13px 14px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    th {
+      background: #f8fafc;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #475569;
+      position: sticky;
+      top: 0;
+    }
+
+    tr:last-child td { border-bottom: 0; }
+
+    td.area {
+      width: 16%;
+      font-weight: 700;
+      color: #334155;
+    }
+
+    td.gcs-col { background: #fbfdff; }
+    td.azure-col { background: #fbfeff; }
+
+    .label-key {
+      font-weight: 700;
+      color: #334155;
+    }
+
+    .callout {
+      border-left: 4px solid var(--azure);
+      background: #eff8ff;
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin-top: 14px;
+    }
+
+    .callout.warn {
+      border-left-color: #d97706;
+      background: #fffbeb;
+    }
+
+    .callout.good {
+      border-left-color: var(--same);
+      background: var(--same-soft);
+    }
+
+    .flow {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .flow-step {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 10px 12px;
+      background: #fff;
+    }
+
+    .flow-num {
+      flex: 0 0 24px;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      font-size: 12px;
+      font-weight: 800;
+      color: white;
+      background: #475569;
+      margin-top: 1px;
+    }
+
+    .gcs .flow-num { background: var(--gcs); }
+    .azure .flow-num { background: var(--azure); }
+
+    .flow-step strong { display: block; font-size: 13.5px; }
+    .flow-step span { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+
+    .arrow {
+      text-align: center;
+      color: #94a3b8;
+      font-size: 12px;
+      line-height: 1;
+      margin: -4px 0;
+    }
+
+    .compare-table td strong { color: #1e293b; }
+
+    .mini-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 12px;
+    }
+
+    .mini {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 12px;
+      background: #fff;
+    }
+
+    .mini h4 {
+      margin: 0 0 4px;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+
+    .mini p {
+      margin: 0;
+      font-size: 13px;
+    }
+
+    footer {
+      margin-top: 34px;
+      color: var(--muted);
+      font-size: 12.5px;
+      border-top: 1px solid var(--line);
+      padding-top: 16px;
+    }
+
+    @media (max-width: 860px) {
+      .grid-2 { grid-template-columns: 1fr; }
+      .mini-grid { grid-template-columns: 1fr; }
+      header.hero { padding: 26px 22px; }
+      .page { padding: 20px 14px 42px; }
+    }
+
+    @media print {
+      body { background: white; }
+      .page { max-width: none; padding: 0; }
+      header.hero { box-shadow: none; border-radius: 0; }
+      .card, .table-wrap { box-shadow: none; }
+      nav.toc { display: none; }
+      th { position: static; }
+      section { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header class="hero">
+      <p class="eyebrow">Architecture &amp; behaviour comparison</p>
+      <h1>gcs-tar <span style="opacity:.45">vs</span> azure-tar</h1>
+      <p class="lede">
+        Same promise — create tar archives entirely through server-side cloud storage operations
+        with zero source data transfer through the client — implemented with two different cloud
+        storage primitives: GCS object compose and Azure Block Blob staging.
+      </p>
+      <div class="chips">
+        <span class="chip">gcs-tar 1.5.0</span>
+        <span class="chip">azure-tar 0.1.0</span>
+        <span class="chip">MIT</span>
+        <span class="chip">ESM</span>
+        <span class="chip">JSDoc → TypeScript declarations</span>
+        <span class="chip">server-side source data</span>
+      </div>
+      <nav class="toc" aria-label="Contents">
+        <a href="#glance">At a glance</a>
+        <a href="#same">What is the same</a>
+        <a href="#different">What is different</a>
+        <a href="#architecture">Architecture</a>
+        <a href="#api">API surface</a>
+        <a href="#operations">Limits, auth &amp; operations</a>
+        <a href="#migration">Migration notes</a>
+        <a href="#testing">Testing &amp; project shape</a>
+        <a href="#decisions">Scope decisions</a>
+      </nav>
+    </header>
+
+    <section id="glance">
+      <h2>At a glance</h2>
+      <p class="section-sub">
+        Both libraries produce standards-compatible tar archives without downloading source bytes.
+        GCS uses object <code>compose</code>; Azure uses ordered block staging and
+        <code>commitBlockList</code>.
+      </p>
+      <div class="grid-2">
+        <article class="card gcs">
+          <div class="provider-title">
+            <span class="pill gcs">GCS</span>
+            <h3>gcs-tar 1.5.0</h3>
+          </div>
+          <ul class="clean">
+            <li><strong>Client input:</strong> <code>Bucket</code> from <code>@google-cloud/storage</code></li>
+            <li><strong>Peer dependency:</strong> <code>^7.0.0 || ^8.0.0 || ^9.0.0</code></li>
+            <li><strong>Node.js:</strong> <code>&gt;=18</code></li>
+            <li><strong>Mechanism:</strong> upload tiny header/LongLink/pad objects, then GCS server-side <code>compose</code> merge tree (≤32 sources per call)</li>
+            <li><strong>Result:</strong> <code>{ key, size: string, crc32c }</code></li>
+            <li><strong>Padding:</strong> persistent power-of-two pad objects cached under <code>padPrefix</code></li>
+            <li><strong>Cleanup:</strong> runtime <code>deleteFiles</code> on <code>workPrefix</code>; cached pads persist; lifecycle rule advice</li>
+            <li><strong>Emulator:</strong> <code>fake-gcs-server</code> 1.56.1 on port 4443</li>
+          </ul>
+        </article>
+
+        <article class="card azure">
+          <div class="provider-title">
+            <span class="pill azure">AZURE</span>
+            <h3>azure-tar 0.1.0</h3>
+          </div>
+          <ul class="clean">
+            <li><strong>Client input:</strong> <code>ContainerClient</code> from <code>@azure/storage-blob</code></li>
+            <li><strong>Peer dependency:</strong> <code>^12.34.0</code></li>
+            <li><strong>Node.js:</strong> <code>&gt;=22</code></li>
+            <li><strong>Mechanism:</strong> local <code>stageBlock</code> + server-side <code>stageBlockFromURL</code> + ordered <code>commitBlockList</code>; iterative segment blob tree when needed</li>
+            <li><strong>Result:</strong> <code>{ key, size: number, etag, lastModified, versionId? }</code></li>
+            <li><strong>Padding:</strong> generated locally, coalesced into local blocks; no persistent pad objects or <code>padPrefix</code></li>
+            <li><strong>Cleanup:</strong> lifecycle-only for segment blobs; library performs no runtime deletion; target never auto-deleted</li>
+            <li><strong>Emulator:</strong> Azurite 3.38.0 on port 10000</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <section id="same">
+      <h2>What is the same</h2>
+      <p class="section-sub">
+        The user-facing model, tar format, metadata semantics, validation style, pagination, and
+        concurrency model stay closely aligned.
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Shared behaviour</th>
+              <th>gcs-tar</th>
+              <th>azure-tar</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="area">Zero source transfer</td>
+              <td class="gcs-col">Source object bytes stay in GCS and are referenced/composed server-side.</td>
+              <td class="azure-col">Source blob bytes are copied server-side with <code>stageBlockFromURL</code>; never downloaded or re-uploaded by the client.</td>
+            </tr>
+            <tr>
+              <td class="area">Public function</td>
+              <td class="gcs-col"><code>createTar(opts)</code></td>
+              <td class="azure-col"><code>createTar(opts)</code></td>
+            </tr>
+            <tr>
+              <td class="area">Tar format</td>
+              <td class="gcs-col" colspan="2">
+                USTAR 512-byte headers and checksums, GNU LongLink records for names ≥100 UTF-8 bytes,
+                GNU base-256 size encoding for entries ≥8 GiB when <code>largeFileSupport</code> is enabled,
+                512-byte zero padding, 1024-byte zero end-of-archive marker, 1024-byte zero archive when empty.
+              </td>
+            </tr>
+            <tr>
+              <td class="area">File input &amp; order</td>
+              <td class="gcs-col" colspan="2">
+                <code>files</code> accepts object/blob name strings or <code>{ name, size?, mtime? }</code> specs;
+                input order is preserved exactly in the output tar. Target is overwritten on commit.
+              </td>
+            </tr>
+            <tr>
+              <td class="area">Metadata semantics</td>
+              <td class="gcs-col" colspan="2">
+                Strings or specs without <code>size</code> trigger metadata lookup; specs with <code>size</code>
+                skip the metadata request; <code>mtime</code> supplies a timestamp fallback/default.
+                Missing optional metadata fields use safe fallbacks.
+              </td>
+            </tr>
+            <tr>
+              <td class="area">Validation option</td>
+              <td class="gcs-col"><code>validation: true</code> (default): CRC32C checks on uploaded objects.</td>
+              <td class="azure-col"><code>validation: true</code> (default): MD5 checks where Azure supports them
+                (<code>transactionalContentMD5</code> local blocks; <code>sourceContentMD5</code> full-blob copies).</td>
+            </tr>
+            <tr>
+              <td class="area">Large-file option</td>
+              <td class="gcs-col" colspan="2"><code>largeFileSupport: true</code> default; <code>false</code> rejects entries ≥8 GiB with <code>FILE_TOO_LARGE</code>.</td>
+            </tr>
+            <tr>
+              <td class="area">Low-memory shape</td>
+              <td class="gcs-col">Page metadata in batches of 500, compose each page into an intermediate object, stitch.</td>
+              <td class="azure-col">Page metadata in batches of 500, commit each page as segment blob(s), stitch final target.</td>
+            </tr>
+            <tr>
+              <td class="area">Concurrency model</td>
+              <td class="gcs-col" colspan="2">
+                Three per-phase limits with defaults <strong>16 / 8 / 8</strong>. Scalar number applies to all phases.
+                Map-style dispatch preserves order and stops dispatching after first failure.
+              </td>
+            </tr>
+            <tr>
+              <td class="area">Config validation</td>
+              <td class="gcs-col" colspan="2">
+                Required client, <code>files</code>, and non-empty <code>targetKey</code>; structured invalid
+                config/size/large-file errors with <code>detail.field</code> naming the offending option.
+              </td>
+            </tr>
+            <tr>
+              <td class="area">Error code taxonomy</td>
+              <td class="gcs-col" colspan="2">
+                <code>INVALID_CONFIG</code>, <code>INVALID_SIZE</code>, <code>FILE_TOO_LARGE</code>;
+                provider SDK errors pass through unwrapped.
+              </td>
+            </tr>
+            <tr>
+              <td class="area">Types &amp; packaging</td>
+              <td class="gcs-col" colspan="2">
+                TypeScript declarations generated from JSDoc; published ESM package with <code>dist/</code>;
+                <code>TarFileSpec</code>, <code>TarConcurrency</code>, <code>ErrCodeValue</code> exported;
+                MIT license; sandbox example; emulator-backed integration tests.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="different">
+      <h2>What is different</h2>
+      <p class="section-sub">
+        The biggest differences are driven by the underlying storage API and by Azure-specific
+        block limits, source authorization, and the lifecycle-only cleanup decision.
+      </p>
+      <div class="table-wrap">
+        <table class="compare-table">
+          <thead>
+            <tr>
+              <th>Area</th>
+              <th>gcs-tar 1.5.0</th>
+              <th>azure-tar 0.1.0</th>
+              <th>Practical impact</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="area">Cloud primitive</td>
+              <td class="gcs-col"><code>Bucket.combine()</code> (GCS compose) with max 32 source objects per call.</td>
+              <td class="azure-col">Block staging: <code>stageBlock</code>, <code>stageBlockFromURL</code>, <code>commitBlockList</code>.</td>
+              <td>GCS needs a compose merge tree; Azure needs an ordered block-list plan and block-ID discipline.</td>
+            </tr>
+            <tr>
+              <td class="area">Required client</td>
+              <td class="gcs-col"><code>bucket: Bucket</code></td>
+              <td class="azure-col"><code>container: ContainerClient</code></td>
+              <td>File vocabulary changes from “object key” to “blob name”.</td>
+            </tr>
+            <tr>
+              <td class="area">Package &amp; runtime</td>
+              <td class="gcs-col"><code>gcs-tar</code> 1.5.0 · Node ≥18 · peer <code>@google-cloud/storage</code> ^7/^8/^9</td>
+              <td class="azure-col"><code>azure-tar</code> 0.1.0 · Node ≥22 · peer <code>@azure/storage-blob</code> ^12.34.0</td>
+              <td>Azure requires newer Node and one SDK baseline in CI.</td>
+            </tr>
+            <tr>
+              <td class="area">Result metadata</td>
+              <td class="gcs-col"><code>{ key, size: string, crc32c: string }</code></td>
+              <td class="azure-col"><code>{ key, size: number, etag, lastModified: Date, versionId? }</code></td>
+              <td>No CRC32C on Azure; callers use ETag/version/lastModified/size.</td>
+            </tr>
+            <tr>
+              <td class="area">Temporary artifacts</td>
+              <td class="gcs-col">
+                Uploads 512-byte header and LongLink objects (plus compose intermediates) under <code>workPrefix</code>
+                on every run.
+              </td>
+              <td class="azure-col">
+                No header objects. Small archives commit block lists directly to the target.
+                Materialized segment blobs are created only when &gt;50,000 blocks are needed or <code>lowMemory</code> is on.
+              </td>
+              <td>Azure has no small-object upload churn for ordinary archives; segmentation is the exception.</td>
+            </tr>
+            <tr>
+              <td class="area">Padding implementation</td>
+              <td class="gcs-col">
+                Persistent power-of-two pad objects (1…512 B) under <code>padPrefix</code>, cached per run
+                and reused via compose; <code>padPrefix</code> is configurable and requires listing.
+              </td>
+              <td class="azure-col">
+                Zero padding is generated locally (0–511 B), coalesced with adjacent tar headers/LongLink/end bytes
+                up to a 4 MiB local block cap, and staged as local blocks. No pad objects or <code>padPrefix</code>.
+              </td>
+              <td>Azure local blocks replace the entire persistent pad-object subsystem.</td>
+            </tr>
+            <tr>
+              <td class="area">File/block ordering</td>
+              <td class="gcs-col">Compose source list order determines final object order; merge tree preserves order.</td>
+              <td class="azure-col">
+                Planner emits local/copy blocks in tar order with deterministic fixed-width base64 block IDs
+                (16 chars from 12 raw bytes); <code>commitBlockList</code> commits in plan order regardless of staging completion order.
+              </td>
+              <td>Azure block staging is asynchronous; final commit order is explicit.</td>
+            </tr>
+            <tr>
+              <td class="area">Large archive handling</td>
+              <td class="gcs-col">Compose merge tree levels handle arbitrarily many source objects (32 per compose).</td>
+              <td class="azure-col">
+                Switches to segment blobs when plan exceeds 50,000 blocks; intermediate segment blobs are
+                iteratively stitched through parent levels until final target block list fits.
+                Injectable runtime limits are used for small-limit unit tests.
+              </td>
+              <td>Azure must obey block-count limits, not just object count limits.</td>
+            </tr>
+            <tr>
+              <td class="area">Limits</td>
+              <td class="gcs-col">
+                GCS compose source cap: 32 per call; max object size: 5 TiB. No block list limit.
+              </td>
+              <td class="azure-col">
+                50,000 committed blocks/blob, 100,000 uncommitted blocks/blob, max block 4,000 MiB,
+                default copy block 256 MiB, max block blob ≈190.7 TiB (`50,000 × 4,000 MiB`).
+                Early size guard rejects larger archives.
+              </td>
+              <td>Azure’s constraints are block-oriented and much larger in absolute object size.</td>
+            </tr>
+            <tr>
+              <td class="area">Source data transfer</td>
+              <td class="gcs-col">Compose references source objects in place; GCS reads them server-side.</td>
+              <td class="azure-col">
+                Each source range is staged via <code>Put Block From URL</code>; ranges split at <code>blockSize</code>
+                (default 256 MiB).
+              </td>
+              <td>Azure needs source URLs that Azure itself can read, plus source range splitting.</td>
+            </tr>
+            <tr>
+              <td class="area">Source authorization</td>
+              <td class="gcs-col">Bucket client credential authorizes all GCS operations; no per-source URL auth.</td>
+              <td class="azure-col">
+                Derived from <code>ContainerClient</code> credential:
+                SharedKey read SAS per source (default 1 h, configurable via <code>sourceSasTtlMs</code>, refreshed near expiry),
+                TokenCredential shared Bearer token (one token cached/refreshed across blobs),
+                or public/anonymous blob URL.
+              </td>
+              <td>Azure source copies need explicit source authorization; duplicate SDK copies are handled structurally.</td>
+            </tr>
+            <tr>
+              <td class="area">Source immutability / version pinning</td>
+              <td class="gcs-col">No generation pinning; do not modify source objects while running.</td>
+              <td class="azure-col">
+                <code>versionId</code> from <code>getProperties</code> is pinned in the source URL when present.
+                ETag is retained in metadata but not sent as a source condition because SDK 12.34 does not expose source If-Match on <code>stageBlockFromURL</code>.
+              </td>
+              <td>Azure is stronger when blob versioning is enabled; otherwise same caveat as GCS.</td>
+            </tr>
+            <tr>
+              <td class="area">Validation/checksums</td>
+              <td class="gcs-col">
+                CRC32C validation on uploaded objects; returns <code>crc32c</code>.
+              </td>
+              <td class="azure-col">
+                MD5: local <code>transactionalContentMD5</code>; full-blob source <code>sourceContentMD5</code> when
+                Azure returns <code>contentMD5</code>. Partial source ranges cannot use blob-level MD5.
+                CRC64 is deferred; no CRC32C.
+              </td>
+              <td>Different integrity guarantees; validation semantics are documented separately.</td>
+            </tr>
+            <tr>
+              <td class="area">Cleanup / lifecycle</td>
+              <td class="gcs-col">
+                Runtime best-effort <code>deleteFiles({ prefix: workBase, force: true })</code> in
+                <code>finally</code>; persistent pads remain. Requires list/delete permissions;
+                lifecycle rule advised for both <code>workPrefix</code> and <code>padPrefix</code>.
+              </td>
+              <td class="azure-col">
+                No runtime deletion at all. Segment blobs remain under <code>workPrefix</code> and are expired by
+                an Azure lifecycle-management policy (prefix match container + <code>workPrefix</code>).
+                Target blobs are never auto-deleted; uncommitted blocks rely on Azure GC.
+              </td>
+              <td>Azure is simpler/crash-safe by design and avoids delete/list permissions; lifecycle policy is required.</td>
+            </tr>
+            <tr>
+              <td class="area">Permissions</td>
+              <td class="gcs-col">
+                metadata get, upload create, cleanup delete, list (pads).
+              </td>
+              <td class="azure-col">
+                read source blobs + write/create destination; no list/delete data-plane permission used by the library.
+                Lifecycle management is an account management-plane policy.
+              </td>
+              <td>Azure role needs are smaller for the runtime identity.</td>
+            </tr>
+            <tr>
+              <td class="area">Error model</td>
+              <td class="gcs-col">
+                <code>TarGcsError</code>; batched compose failures throw <code>AggregateError</code>;
+                single-batch and SDK errors unwrapped.
+              </td>
+              <td class="azure-col">
+                <code>TarAzureError</code> for config/size/too-large/internal auth-token/block-limit errors;
+                all Azure SDK errors propagate unwrapped by identity; no AggregateError batch layer.
+              </td>
+              <td>Azure block commits are per-segment/target; no compose-batch AggregateError equivalent.</td>
+            </tr>
+            <tr>
+              <td class="area">Cancellation</td>
+              <td class="gcs-col">No AbortSignal option.</td>
+              <td class="azure-col"><code>signal: AbortSignal</code> threaded through metadata, staging, copies, commits, result metadata, and token acquisition; still no runtime deletions.</td>
+              <td>Azure callers can cancel long runs.</td>
+            </tr>
+            <tr>
+              <td class="area">Failure target safety</td>
+              <td class="gcs-col">GCS compose target published only on compose success; temp cleanup via deleteFiles.</td>
+              <td class="azure-col">
+                Target untouched until <code>commitBlockList</code> succeeds. The library never deletes the target on failure
+                (including ambiguous commit responses or concurrent writers).
+              </td>
+              <td>Avoids data loss from cleanup racing an ambiguous commit.</td>
+            </tr>
+            <tr>
+              <td class="area">Storage-class / tier rules</td>
+              <td class="gcs-col">
+                All source objects must share the bucket’s storage class; compose rejects mixed classes.
+                Nearline/Coldline/Archive sources can incur retrieval/early-deletion charges.
+              </td>
+              <td class="azure-col">
+                Source blobs in <code>archive</code> tier fail <code>Put Block From URL</code>; rehydrate first.
+                Cross-region egress/copy transaction costs; same-container scope for 0.1.0.
+              </td>
+              <td>Both have cloud-specific cost/tier caveats; Azure source archive tier is a hard copy failure.</td>
+            </tr>
+            <tr>
+              <td class="area">Config options</td>
+              <td class="gcs-col">
+                <code>bucket</code>, <code>padPrefix</code>, concurrency phase <code>compose</code>.
+              </td>
+              <td class="azure-col">
+                <code>container</code>, <code>blockSize</code>, <code>sourceSasTtlMs</code>, <code>signal</code>.
+                No <code>padPrefix</code>; concurrency phase <code>copies</code>.
+                Stricter validation (container shape, booleans, non-empty <code>workPrefix</code>).
+              </td>
+              <td>Migration is mostly renaming options and changing cleanup/reporting expectations.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="architecture">
+      <h2>Architecture side by side</h2>
+      <p class="section-sub">
+        Both processes stage small tar metadata and let the cloud service assemble/copy bytes.
+        The service operations differ substantially.
+      </p>
+      <div class="grid-2">
+        <article class="card gcs">
+          <div class="provider-title">
+            <span class="pill gcs">GCS flow</span>
+            <h3>Compose merge tree</h3>
+          </div>
+          <div class="flow">
+            <div class="flow-step">
+              <span class="flow-num">1</span>
+              <div><strong>Resolve metadata</strong><span>getMetadata for entries missing size; specs with size skip metadata.</span></div>
+            </div>
+            <div class="arrow">↓</div>
+            <div class="flow-step">
+              <span class="flow-num">2</span>
+              <div><strong>Upload tiny tar objects</strong><span>512 B headers + LongLink header/body objects under <code>workPrefix</code>; pad objects under <code>padPrefix</code>.</span></div>
+            </div>
+            <div class="arrow">↓</div>
+            <div class="flow-step">
+              <span class="flow-num">3</span>
+              <div><strong>Plan ordered compose sources</strong><span>header, LongLink, source key, pad key, …; end with two 512 B pad objects.</span></div>
+            </div>
+            <div class="arrow">↓</div>
+            <div class="flow-step">
+              <span class="flow-num">4</span>
+              <div><strong>Compose merge tree</strong><span>batches of ≤32 sources composed in parallel levels; intermediate compose objects under <code>workPrefix</code>.</span></div>
+            </div>
+            <div class="arrow">↓</div>
+            <div class="flow-step">
+              <span class="flow-num">5</span>
+              <div><strong>Final compose + metadata</strong><span>target object created; getMetadata returns key/size/crc32c.</span></div>
+            </div>
+            <div class="arrow">↓</div>
+            <div class="flow-step">
+              <span class="flow-num">6</span>
+              <div><strong>Runtime cleanup</strong><span><code>deleteFiles(force: true)</code> on run work prefix; cached pads intentionally remain.</span></div>
+            </div>
+          </div>
+        </article>
+
+        <article class="card azure">
+          <div class="provider-title">
+            <span class="pill azure">Azure flow</span>
+            <h3>Block staging + segment tree</h3>
+          </div>
+          <div class="flow">
+            <div class="flow-step">
+              <span class="flow-num">1</span>
+              <div><strong>Resolve metadata</strong><span>getProperties for entries missing size; captures etag/versionId/contentMD5/accessTier.</span></div>
+            </div>
+            <div class="arrow">↓</div>
+            <div class="flow-step">
+              <span class="flow-num">2</span>
+              <div><strong>Plan ordered blocks</strong><span>local blocks: coalesced headers/LongLink/padding/end zeros (≤4 MiB); copy blocks: source ranges split at <code>blockSize</code>.</span></div>
+            </div>
+            <div class="arrow">↓</div>
+            <div class="flow-step">
+              <span class="flow-num">3</span>
+              <div><strong>Stage blocks with bounded concurrency</strong><span>local <code>stageBlock</code>; source <code>stageBlockFromURL</code> with SAS/Bearer/public URL; fixed-width IDs.</span></div>
+            </div>
+            <div class="arrow">↓</div>
+            <div class="flow-step">
+              <span class="flow-num">4</span>
+              <div><strong>Materialize segment blobs only if needed</strong><span>when plan &gt;50,000 blocks or <code>lowMemory</code>: commit leaf segments, then stitch parent segments iteratively via range copies.</span></div>
+            </div>
+            <div class="arrow">↓</div>
+            <div class="flow-step">
+              <span class="flow-num">5</span>
+              <div><strong>Commit target + metadata</strong><span><code>commitBlockList</code> ordered target; <code>getProperties</code> returns key/size/etag/lastModified/versionId.</span></div>
+            </div>
+            <div class="arrow">↓</div>
+            <div class="flow-step">
+              <span class="flow-num">6</span>
+              <div><strong>Lifecycle cleanup (external)</strong><span>no runtime deletes; Azure lifecycle policy matching <code>workPrefix</code> expires segment blobs. Target blobs are never deleted by the library.</span></div>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <div class="callout good">
+        <strong>Same output bytes, different pipeline.</strong> Both strategies produce identical tar
+        layout for the common subset: USTAR headers, LongLink records, base-256 large entries,
+        zero padding and the 1024-byte end marker. The difference is how cloud operations assemble
+        those bytes server-side.
+      </div>
+    </section>
+
+    <section id="api">
+      <h2>API surface</h2>
+      <p class="section-sub">
+        The function name and most option names carry over; the client object, result fields,
+        concurrency phase name, and Azure-only tuning options differ.
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Option / field</th>
+              <th>gcs-tar 1.5.0</th>
+              <th>azure-tar 0.1.0</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td class="area">Client</td><td class="gcs-col"><code>bucket: Bucket</code> (required)</td><td class="azure-col"><code>container: ContainerClient</code> (required)</td></tr>
+            <tr><td class="area">Sources</td><td class="gcs-col" colspan="2"><code>files: (string | { name, size?, mtime? })[]</code></td></tr>
+            <tr><td class="area">Destination</td><td class="gcs-col" colspan="2"><code>targetKey: string</code></td></tr>
+            <tr><td class="area">Work prefix</td><td class="gcs-col"><code>workPrefix</code> default <code>"tmp/gcs-tar/"</code></td><td class="azure-col"><code>workPrefix</code> default <code>"tmp/azure-tar/"</code></td></tr>
+            <tr><td class="area">Padding prefix</td><td class="gcs-col"><code>padPrefix</code> default derived <code>"tmp/gcs-tar-pad/"</code></td><td class="azure-col">Removed — no persistent pad objects</td></tr>
+            <tr><td class="area">Low memory</td><td class="gcs-col" colspan="2"><code>lowMemory?: boolean</code> default <code>false</code>; page size 500</td></tr>
+            <tr><td class="area">Validation</td><td class="gcs-col"><code>validation?: boolean</code> default <code>true</code> (CRC32C upload validation)</td><td class="azure-col"><code>validation?: boolean</code> default <code>true</code> (MD5 local/full-blob source validation where supported)</td></tr>
+            <tr><td class="area">Large files</td><td class="gcs-col" colspan="2"><code>largeFileSupport?: boolean</code> default <code>true</code></td></tr>
+            <tr><td class="area">Concurrency</td><td class="gcs-col"><code>number | { metadata?, uploads?, compose? }</code> default 16/8/8</td><td class="azure-col"><code>number | { metadata?, uploads?, copies? }</code> default 16/8/8</td></tr>
+            <tr><td class="area">Block size</td><td class="gcs-col">Not applicable</td><td class="azure-col"><code>blockSize?: number</code> default 256 MiB, max 4,000 MiB</td></tr>
+            <tr><td class="area">Source SAS TTL</td><td class="gcs-col">Not applicable</td><td class="azure-col"><code>sourceSasTtlMs?: number</code> default 1 hour (SharedKey source SAS)</td></tr>
+            <tr><td class="area">Cancellation</td><td class="gcs-col">Not available</td><td class="azure-col"><code>signal?: AbortSignal</code></td></tr>
+            <tr><td class="area">Return value</td><td class="gcs-col"><code>Promise&lt;{ key, size: string, crc32c }&gt;</code></td><td class="azure-col"><code>Promise&lt;{ key, size: number, etag, lastModified: Date, versionId? }&gt;</code></td></tr>
+            <tr><td class="area">Error class</td><td class="gcs-col"><code>TarGcsError</code></td><td class="azure-col"><code>TarAzureError</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="mini-grid">
+        <div class="mini">
+          <h4>Config validation (both)</h4>
+          <p>Required client/files/targetKey; spec name/size/mtime validation; concurrency validation; errors carry <code>code</code> + <code>detail.field</code>.</p>
+        </div>
+        <div class="mini">
+          <h4>Azure-only validation</h4>
+          <p>Container duck-type check, boolean option checks, non-empty <code>workPrefix</code>, positive <code>sourceSasTtlMs</code>, <code>AbortSignal</code> shape, block-size max.</p>
+        </div>
+        <div class="mini">
+          <h4>TypeScript exports</h4>
+          <p>Both export config/file/concurrency/error types and a result type. Azure exports <code>TarResult</code>, <code>TarAzureConfig</code>, etc.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="operations">
+      <h2>Limits, auth, permissions &amp; operations</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Concern</th>
+              <th>gcs-tar</th>
+              <th>azure-tar</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="area">Where sources live</td>
+              <td class="gcs-col">Same bucket as target.</td>
+              <td class="azure-col">Same container as target for 0.1.0; cross-account/source URL callback not exposed yet.</td>
+            </tr>
+            <tr>
+              <td class="area">Source auth mechanics</td>
+              <td class="gcs-col">Bucket credential automatically authorizes source references.</td>
+              <td class="azure-col">
+                Container credential is converted to source access:
+                SharedKey → per-blob read SAS (default 1h, configurable, refreshed near expiry);
+                TokenCredential → one shared Bearer token refreshed near expiry;
+                anonymous/public → plain blob URL.
+                Structural shared-key detection works across duplicate SDK copies.
+              </td>
+            </tr>
+            <tr>
+              <td class="area">Temp lifecycle</td>
+              <td class="gcs-col">
+                <code>workPrefix</code> headers/intermediates cleaned at runtime with <code>deleteFiles(force)</code>; pads stay.
+                Lifecycle policy recommended for both prefixes.
+              </td>
+              <td class="azure-col">
+                <code>workPrefix</code> segment blobs are left in place for lifecycle policy.
+                No runtime delete/list calls; no stale sweeper. Target blob never auto-deleted.
+              </td>
+            </tr>
+            <tr>
+              <td class="area">Required policies</td>
+              <td class="gcs-col">Bucket lifecycle rule recommended; deleteFiles IAM needed at runtime.</td>
+              <td class="azure-col">
+                Storage account lifecycle management policy required with <code>prefixMatch</code>
+                <code>&lt;container&gt;/&lt;workPrefix&gt;</code> (trailing slash). Example JSON + CLI in README.
+              </td>
+            </tr>
+            <tr>
+              <td class="area">Uncommitted/unreferenced data</td>
+              <td class="gcs-col">Temp uploads are deleted by run; failed cleanup may leave objects.</td>
+              <td class="azure-col">Uncommitted blocks garbage-collected by Azure eventually (roughly a week); segment blobs wait for lifecycle expiry.</td>
+            </tr>
+            <tr>
+              <td class="area">Source immutability</td>
+              <td class="gcs-col">No generation pin; don’t modify sources during a run.</td>
+              <td class="azure-col">VersionId pinned in source URL when available; ETag not a source condition; still avoid modifying sources without versioning.</td>
+            </tr>
+            <tr>
+              <td class="area">Tier/class behavior</td>
+              <td class="gcs-col">Mixed storage classes fail compose; retrieval/early deletion charges for non-Standard sources.</td>
+              <td class="azure-col">Archive-tier sources fail <code>stageBlockFromURL</code> until rehydrated; cross-region copies/egress costs apply.</td>
+            </tr>
+            <tr>
+              <td class="area">Max archive size</td>
+              <td class="gcs-col">GCS 5 TiB object limit.</td>
+              <td class="azure-col">Azure block blob practical bound ≈190.7 TiB (`50,000 × 4,000 MiB`), guarded early.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="migration">
+      <h2>Migration notes (GCS → Azure)</h2>
+      <div class="grid-2">
+        <div class="card">
+          <h3>Code shape changes</h3>
+          <pre><code>// GCS
+import { Storage } from '@google-cloud/storage';
+import { createTar } from 'gcs-tar';
+
+const bucket = new Storage().bucket('my-bucket');
+const result = await createTar({
+  bucket,
+  files: ['a.txt'],
+  targetKey: 'archive.tar',
+});
+// result.size is string; result.crc32c exists
+
+// Azure
+import { BlobServiceClient } from '@azure/storage-blob';
+import { createTar } from 'azure-tar';
+
+const container = BlobServiceClient
+  .fromConnectionString(process.env.AZURE_STORAGE_CONNECTION_STRING)
+  .getContainerClient('my-container');
+const result = await createTar({
+  container,
+  files: ['a.txt'],
+  targetKey: 'archive.tar',
+});
+// result.size is number; etag/lastModified/versionId instead of crc32c</code></pre>
+        </div>
+        <div class="card">
+          <h3>Operational checklist</h3>
+          <ul class="clean">
+            <li>Rename <code>bucket</code> → <code>container</code>; optionally set <code>blockSize</code> / <code>sourceSasTtlMs</code>.</li>
+            <li>Remove any <code>padPrefix</code> configuration; azure-tar has no persistent pads.</li>
+            <li>Rename <code>concurrency.compose</code> → <code>concurrency.copies</code>.</li>
+            <li>Stop expecting <code>crc32c</code> in the result; switch to <code>etag</code>/<code>lastModified</code>/<code>versionId</code>.</li>
+            <li>Configure an Azure lifecycle-management policy on <code>workPrefix</code> (required; no runtime cleanup exists).</li>
+            <li>Grant runtime identity read on sources and write on destination; <code>list</code>/<code>delete</code> data-plane permissions are not needed by the library.</li>
+            <li>Rehydrate archive-tier sources before copying; use versioning if source pinning is needed.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="testing">
+      <h2>Testing &amp; project shape</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Area</th>
+              <th>gcs-tar 1.5.0</th>
+              <th>azure-tar 0.1.0</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="area">Emulator</td>
+              <td class="gcs-col"><code>fake-gcs-server:1.56.1</code> (port 4443)</td>
+              <td class="azure-col"><code>mcr.microsoft.com/azure-storage/azurite:3.38.0</code> Blob service (port 10000)</td>
+            </tr>
+            <tr>
+              <td class="area">Unit suites</td>
+              <td class="gcs-col">tar, low-memory (fake GCS bucket), concurrency</td>
+              <td class="azure-col">tar, concurrency, azure adapter, planner, staging/auth, create-tar orchestration, segments/lowMemory</td>
+            </tr>
+            <tr>
+              <td class="area">Integration suites</td>
+              <td class="gcs-col">create-tar parity against fake GCS (long names, 5 MB, 100 files, duplicates, cleanup)</td>
+              <td class="azure-col">Azurite smoke, adapter metadata/checksum/auth, create-tar parity (empty, sizes, names, Unicode, duplicate, zero-byte, trailing slash, overwrite, failure safety, lowMemory, missing container)</td>
+            </tr>
+            <tr>
+              <td class="area">CI matrix</td>
+              <td class="gcs-col">Node 18/20/22/24/26; peer storage v7/v8/v9 jobs</td>
+              <td class="azure-col">Node 22/24/26; single <code>@azure/storage-blob</code> 12.34 baseline; Azurite integration</td>
+            </tr>
+            <tr>
+              <td class="area">Source modules</td>
+              <td class="gcs-col"><code>index.js</code>, <code>gcs.js</code>, <code>pad.js</code>, <code>tar.js</code>, <code>config.js</code>, <code>errors.js</code>, <code>concurrency.js</code></td>
+              <td class="azure-col"><code>index.js</code> (public facade), <code>pipeline.js</code>, <code>staging.js</code>, <code>segments.js</code>, <code>planner.js</code>, <code>azure.js</code>, <code>limits.js</code>, <code>config.js</code>, <code>errors.js</code>, <code>concurrency.js</code>, <code>tar.js</code></td>
+            </tr>
+            <tr>
+              <td class="area">Sandbox</td>
+              <td class="gcs-col">GCS credentials / bucket env example</td>
+              <td class="azure-col">Connection string or <code>DefaultAzureCredential</code>, container/target/files env; Azurite fallback</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="decisions">
+      <h2>Azure 0.1.0 scope decisions worth noting</h2>
+      <div class="grid-2">
+        <div class="card">
+          <h3>Implemented</h3>
+          <ul class="clean">
+            <li>Server-side source range copies with SharedKey SAS / TokenCredential bearer / public URLs.</li>
+            <li>MD5 validation for local blocks and full-blob source copies where Azure exposes contentMD5.</li>
+            <li>Segment blob tree for &gt;50,000 blocks and <code>lowMemory</code> page commits.</li>
+            <li>Same-container source scope; versionId pinning when available.</li>
+            <li>Lifecycle-only cleanup; no runtime deletes, no list/delete permission, target never auto-deleted.</li>
+            <li>AbortSignal cancellation and source auth token/SAS refresh near expiry.</li>
+            <li>Shared test helpers and Node 22/24/26 CI with Azurite.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Explicitly deferred / not planned</h3>
+          <ul class="clean">
+            <li><strong>CRC64:</strong> deferred to a later release; MD5-only validation documented.</li>
+            <li><strong>Runtime cleanup / stale sweeper:</strong> rejected; lifecycle policies are the sole cleanup mechanism.</li>
+            <li><strong>Planner descriptor streaming:</strong> not planned; page plans remain array-based and source data is never streamed.</li>
+            <li><strong>Cross-account/custom source auth callback:</strong> future extension; 0.1.0 derives auth from the container client.</li>
+            <li><strong>Source ETag conditional copies / lease options:</strong> SDK 12.34 lacks stageBlockFromURL source If-Match; lease headers not exposed.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      Side-by-side comparison generated from the current repository state: gcs-tar 1.5.0 baseline
+      (initial rework ancestry) and azure-tar 0.1.0 implementation with post-release hardening.
+      This document is self-contained and intended for design review and onboarding.
+    </footer>
+  </div>
+</body>
+</html>

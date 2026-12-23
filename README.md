@@ -10,7 +10,7 @@ Instead of downloading source blobs and building an archive locally, `azure-tar`
 - **Arbitrary number of blobs** — source blob ranges are copied into the destination using Azure block staging.
 - **Long filenames** — names of 100+ UTF-8 bytes are preserved using GNU tar LongLink records.
 - **Large files** — entries of 8 GiB or larger use GNU base-256 size encoding.
-- **Segment tree for large archives** — when a plan exceeds Azure's 50,000-block commit limit, `azure-tar` materializes intermediate segment blobs and recursively stitches them.
+- **Segment tree for large archives** — when a plan exceeds Azure's 50,000-block commit limit, `azure-tar` materializes intermediate segment blobs and stitches them through parent levels iteratively.
 - **Low-memory mode** — optionally resolves metadata and commits segments page by page.
 - **Bounded concurrency** — metadata, local block uploads, and server-side source copies have independent tunable caps.
 - **Integrity validation** — MD5 checks for local blocks and full-blob source copies where Azure supports them.
@@ -287,7 +287,7 @@ Configure an Azure Blob Storage lifecycle-management policy for the container + 
 }
 ```
 
-Apply it with Azure CLI:
+Apply it with Azure CLI (a copy of this example policy is available at `examples/azure-lifecycle-policy.json`):
 
 ```bash
 # If the account already has a management policy, merge this rule into its
@@ -295,7 +295,7 @@ Apply it with Azure CLI:
 az storage account management-policy create \
   --account-name <account> \
   --resource-group <resource-group> \
-  --policy @azure-lifecycle-policy.json
+  --policy @examples/azure-lifecycle-policy.json
 ```
 
 Important details:

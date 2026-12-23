@@ -328,7 +328,7 @@ Typical block count per non-empty file ≈ `1 local block + ceil(size / copyBloc
 - If plan would exceed 50,000 blocks:
   - commit one or more intermediate block blobs under `workPrefix` + run token (each <=50,000 blocks),
   - final target block list references each intermediate segment via `stageBlockFromURL` source range blocks (split any segment larger than max block size),
-  - recursively merge segments if needed (same concept as GCS merge tree, but materialized segment blobs).
+  - iteratively merge segments through parent levels if needed (same concept as GCS merge tree, but materialized segment blobs).
 - `lowMemory: true`: resolve metadata in pages (500 entries like GCS) and commit per-page intermediate segments, then stitch final target; keeps block IDs/metadata bounded.
 - `workPrefix` only stores intermediate segment blobs when needed; no header/pad objects. Cleanup known segment keys via `deleteIfExists` (best effort); if cleanup uses prefix listing, document `storage blob list`/`list` permission requirement. Prefer known keys to avoid requiring list permission.
 

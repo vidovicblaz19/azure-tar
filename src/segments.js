@@ -166,6 +166,7 @@ export class SegmentWriter {
     let currentSegments = this.leafSegments;
     let level = 1;
 
+    // Iteratively build parent levels until the target plan fits.
     while (true) {
       /** @type {CopyBlock[]} */
       let directBlocks = [];
