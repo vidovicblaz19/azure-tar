@@ -12,7 +12,7 @@ Initial release of `azure-tar`, based on the `gcs-tar` 1.5.0 architecture and ad
 - Azure metadata resolution (`getProperties`), paged metadata for `lowMemory`, version ID capture, and ETag/contentMD5/accessTier metadata.
 - Source authorization via shared-key read SAS URLs (1-hour default), `TokenCredential` Bearer `sourceAuthorization`, or public blob URLs; source version IDs pin copy URLs when available.
 - Optional `blockSize` (default 256 MiB, max 4,000 MiB).
-- Automatic segment blob staging under `workPrefix` (`tmp/azure-tar/`) when block plans exceed Azure's 50,000 committed-block limit, including recursive multi-level segment stitching and `lowMemory` page-by-page segment commits.
+- Automatic segment blob staging under `workPrefix` (`tmp/azure-tar/`) when block plans exceed Azure's 50,000 committed-block limit, including iterative multi-level segment stitching and `lowMemory` page-by-page segment commits.
 - Optional `signal: AbortSignal` cancels metadata/staging/copy/commit work. It does not trigger blob deletion; lifecycle policies handle segment expiration.
 - `sourceSasTtlMs` option (default 1 hour) for shared-key source SAS lifetime; source SAS URLs and bearer tokens are cached, shared across blobs where applicable, and refreshed near expiry.
 - Input size guard: archives exceeding Azure's maximum block blob bound (`50,000 × 4,000 MiB`) fail early with `FILE_TOO_LARGE`.
