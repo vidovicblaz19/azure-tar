@@ -435,7 +435,7 @@ describe('createTar failure behavior', () => {
 
     assert.ok(container.blobs.has('output.tar'));
     const leftovers = [...container.blobs.keys()].filter((name) =>
-      name.startsWith('tmp/azure-tar/'),
+      name.startsWith('__azure_tar__/'),
     );
     assert.ok(leftovers.length > 0);
     assert.equal(container.deleteCalls.length, 0);

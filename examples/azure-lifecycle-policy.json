@@ -10,7 +10,7 @@
             "blockBlob"
           ],
           "prefixMatch": [
-            "my-container/tmp/azure-tar/"
+            "my-container/__azure_tar__/"
           ]
         },
         "actions": {

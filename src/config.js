@@ -8,6 +8,9 @@ import {
 
 export { DEFAULT_BLOCK_SIZE, MAX_BLOCK_SIZE } from './limits.js';
 
+const DEFAULT_WORK_PREFIX = '__azure_tar__/';
+const RESERVED_WORK_ROOT = '__azure_tar__';
+
 /**
  * @typedef {import('./azure.js').AzureContainer} AzureContainer
  */
@@ -32,8 +35,8 @@ export { DEFAULT_BLOCK_SIZE, MAX_BLOCK_SIZE } from './limits.js';
  * @typedef {object} TarAzureConfig
  * @property {AzureContainer}        container   - Azure ContainerClient instance (required)
  * @property {(string|TarFileSpec)[]} files      - Blob names to include (required)
- * @property {string}                targetKey   - Destination blob name for the .tar file (required)
- * @property {string}                [workPrefix] - Shared work prefix for intermediate segments (default "tmp/azure-tar/")
+ * @property {string}                targetKey   - Destination blob name for the .tar file (required; must not be inside workPrefix or the reserved __azure_tar__ root)
+ * @property {string}                [workPrefix] - Shared work prefix for intermediate segments (default "__azure_tar__/")
  * @property {boolean}               [lowMemory] - Process files in pages (default false)
  * @property {boolean}               [validation] - Enable MD5 checks where Azure supports them: transactionalContentMD5 for local staged blocks and sourceContentMD5 for full-blob copies (default true)
  * @property {boolean}               [largeFileSupport] - Use GNU base-256 for entries >= 8 GiB (default true; requires a reader that supports the GNU extension)
@@ -73,6 +76,18 @@ function invalidConfig(message, detail) {
  */
 function isNonEmptyString(value) {
   return typeof value === 'string' && value.length > 0;
+}
+
+/**
+ * Boundary-aware check for whether a blob key equals or lies under a prefix.
+ *
+ * @param {string} key
+ * @param {string} prefix
+ * @returns {boolean}
+ */
+function isUnderPrefix(key, prefix) {
+  const normalized = prefix.replace(/\/?$/, '/');
+  return key === normalized.slice(0, -1) || key.startsWith(normalized);
 }
 
 /**
@@ -218,6 +233,21 @@ export function resolveConfig(userOpts) {
     }
   }
 
+  const workPrefix = (userOpts.workPrefix ?? DEFAULT_WORK_PREFIX).replace(/\/?$/, '/');
+  if (
+    isUnderPrefix(userOpts.targetKey, workPrefix) ||
+    isUnderPrefix(userOpts.targetKey, RESERVED_WORK_ROOT)
+  ) {
+    throw invalidConfig(
+      `targetKey must not be inside the reserved work prefix "${RESERVED_WORK_ROOT}/".`,
+      {
+        field: 'targetKey',
+        workPrefix,
+        reservedPrefix: `${RESERVED_WORK_ROOT}/`,
+      },
+    );
+  }
+
   for (const field of /** @type {const} */ ([
     'lowMemory',
     'validation',
@@ -322,7 +352,6 @@ export function resolveConfig(userOpts) {
     }
   }
 
-  const workPrefix = (userOpts.workPrefix ?? 'tmp/azure-tar/').replace(/\/?$/, '/');
   const concurrency = resolveConcurrency(userOpts.concurrency);
 
   return {

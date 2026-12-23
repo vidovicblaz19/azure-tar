@@ -51,7 +51,7 @@ function configFor(container, overrides) {
  */
 function workBlobs(container) {
   return [...container.blobs.keys()].filter((name) =>
-    name.startsWith('tmp/azure-tar/'),
+    name.startsWith('__azure_tar__/'),
   );
 }
 
@@ -108,7 +108,7 @@ describe('segment staging', () => {
     assert.equal(result.size, actual.length);
 
     const segmentCommits = container.commitCalls.filter((call) =>
-      call.name.startsWith('tmp/azure-tar/segtest/seg-'),
+      call.name.startsWith('__azure_tar__/segtest/seg-'),
     );
     assert.ok(segmentCommits.length >= 2);
     for (const call of segmentCommits) {
@@ -253,7 +253,7 @@ describe('lowMemory paging and segment lifecycle', () => {
     );
     assert.ok(segmentCommits.length > 0);
     for (const call of segmentCommits) {
-      assert.ok(call.name.startsWith('tmp/azure-tar/paged/seg-l0-'));
+      assert.ok(call.name.startsWith('__azure_tar__/paged/seg-l0-'));
       assert.ok(pagedContainer.blobs.has(call.name));
     }
     assert.equal(pagedContainer.deleteCalls.length, 0);
@@ -285,10 +285,10 @@ describe('lowMemory paging and segment lifecycle', () => {
     assert.equal(container.blobs.get('old.tar')?.toString(), 'old-archive');
     assert.equal(container.deleteCalls.length, 0);
     assert.ok(
-      container.blobs.has('tmp/azure-tar/fail/seg-l0-00000'),
+      container.blobs.has('__azure_tar__/fail/seg-l0-00000'),
     );
     assert.equal(
-      container.blobs.has('tmp/azure-tar/fail/seg-l0-00001'),
+      container.blobs.has('__azure_tar__/fail/seg-l0-00001'),
       false,
     );
     assert.ok(workBlobs(container).length > 0);

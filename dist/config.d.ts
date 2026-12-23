@@ -48,11 +48,11 @@ export type TarAzureConfig = {
      */
     files: (string | TarFileSpec)[];
     /**
-     * - Destination blob name for the .tar file (required)
+     * - Destination blob name for the .tar file (required; must not be inside workPrefix or the reserved __azure_tar__ root)
      */
     targetKey: string;
     /**
-     * - Shared work prefix for intermediate segments (default "tmp/azure-tar/")
+     * - Shared work prefix for intermediate segments (default "__azure_tar__/")
      */
     workPrefix?: string | undefined;
     /**

@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.2.0
+
+### Breaking changes
+
+- Default `workPrefix` changed from `tmp/azure-tar/` to the reserved `__azure_tar__/` prefix. Segment blobs now use `__azure_tar__/<run-uuid>/seg-l<level>-<index>`.
+- `targetKey` values that equal or lie under the resolved `workPrefix` or the reserved `__azure_tar__` root (including the bare `__azure_tar__` name) are now rejected with `TarAzureError`, `ErrCode.INVALID_CONFIG`, and `detail.field = "targetKey"`. This applies to both default and custom `workPrefix` values.
+
+### Changed
+
+- Lifecycle documentation and `examples/azure-lifecycle-policy.json` now target `<container>/__azure_tar__/` with `prefixMatch`.
+- Lifecycle-only cleanup is unchanged: the library performs no runtime deletion of segment or target blobs; Azure lifecycle-management policies on `workPrefix` remain the sole cleanup mechanism.
+
+### Migration from 0.1.x
+
+- Update Azure lifecycle policy `prefixMatch` entries from `<container>/tmp/azure-tar/` to `<container>/__azure_tar__/`.
+- Delete legacy `tmp/azure-tar/` segment blobs separately if desired; the library will not manage them.
+- For a staged migration, callers may explicitly pass `workPrefix: "tmp/azure-tar/"` until their lifecycle policy is updated.
+- Ensure archive `targetKey` values are not inside the configured work prefix or the reserved `__azure_tar__` root.
+
 ## 0.1.0
 
 Initial release of `azure-tar`, based on the `gcs-tar` 1.5.0 architecture and adapted for Azure Blob Storage server-side block staging.

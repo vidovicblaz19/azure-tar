@@ -134,7 +134,7 @@ describe('resolveConfig defaults', () => {
       /** @type {any} */ ({ container: containerStub(), files: [], targetKey: 'archive.tar' }),
     );
 
-    assert.equal(cfg.workPrefix, 'tmp/azure-tar/');
+    assert.equal(cfg.workPrefix, '__azure_tar__/');
     assert.equal(cfg.blockSize, DEFAULT_BLOCK_SIZE);
     assert.equal(cfg.blockSize, 256 * 1024 * 1024);
     assert.equal(cfg.lowMemory, false);
@@ -218,6 +218,56 @@ describe('resolveConfig validation', () => {
     expectInvalid({ workPrefix: 1 }, 'workPrefix');
     expectInvalid({ workPrefix: null }, 'workPrefix');
     expectInvalid({ workPrefix: '' }, 'workPrefix');
+  });
+
+  it('rejects targetKey inside the default work prefix or reserved root', () => {
+    expectInvalid({ targetKey: '__azure_tar__/run-1/archive.tar' }, 'targetKey');
+    expectInvalid({ targetKey: '__azure_tar__' }, 'targetKey');
+    expectInvalid({ targetKey: '__azure_tar__/' }, 'targetKey');
+  });
+
+  it('rejects targetKey inside a custom work prefix', () => {
+    expectInvalid(
+      { workPrefix: 'work/custom/', targetKey: 'work/custom/archive.tar' },
+      'targetKey',
+    );
+    expectInvalid(
+      { workPrefix: 'work/custom', targetKey: 'work/custom/archive.tar' },
+      'targetKey',
+    );
+    expectInvalid(
+      { workPrefix: 'work/custom/', targetKey: 'work/custom' },
+      'targetKey',
+    );
+  });
+
+  it('always rejects targetKey in the reserved root even with a custom workPrefix', () => {
+    expectInvalid(
+      { workPrefix: 'custom-work/', targetKey: '__azure_tar__/archive.tar' },
+      'targetKey',
+    );
+    expectInvalid(
+      { workPrefix: 'custom-work/', targetKey: '__azure_tar__' },
+      'targetKey',
+    );
+  });
+
+  it('allows targets outside reserved prefixes, including prefix lookalikes', () => {
+    for (const [workPrefix, targetKey] of [
+      [undefined, 'archives/output.tar'],
+      ['work/custom/', 'work/custom-archive.tar'],
+      ['work/custom/', '__azure_tar__backup/archive.tar'],
+    ]) {
+      const cfg = resolveConfig(
+        /** @type {any} */ ({
+          container: containerStub(),
+          files: [],
+          targetKey,
+          ...(workPrefix === undefined ? {} : { workPrefix }),
+        }),
+      );
+      assert.equal(cfg.targetKey, targetKey);
+    }
   });
 
   it('rejects non-boolean behavior flags', () => {

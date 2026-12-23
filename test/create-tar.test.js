@@ -51,11 +51,11 @@ async function cleanupPrefixes(prefixes) {
 describe('createTar (integration)', () => {
   before(async () => {
     await createContainer();
-    await cleanupPrefixes(['sub/', 'hello', 'tmp/', 'output']);
+    await cleanupPrefixes(['sub/', 'hello', '__azure_tar__/', 'output']);
   });
 
   after(async () => {
-    await cleanupPrefixes(['sub/', 'hello', 'tmp/', 'output']);
+    await cleanupPrefixes(['sub/', 'hello', '__azure_tar__/', 'output']);
   });
 
   it('creates an empty tar when files array is empty', async () => {
@@ -391,7 +391,7 @@ describe('createTar (integration)', () => {
 
     const leftovers = [];
     for await (const blob of container.listBlobsFlat({
-      prefix: 'tmp/azure-tar/',
+      prefix: '__azure_tar__/',
     })) {
       leftovers.push(blob.name);
     }
@@ -515,14 +515,14 @@ describe('createTar (integration)', () => {
 
     const leftovers = [];
     for await (const blob of container.listBlobsFlat({
-      prefix: 'tmp/azure-tar/',
+      prefix: '__azure_tar__/',
     })) {
       leftovers.push(blob.name);
     }
     assert.ok(leftovers.length > 0);
-    assert.ok(leftovers.every((name) => name.startsWith('tmp/azure-tar/')));
+    assert.ok(leftovers.every((name) => name.startsWith('__azure_tar__/')));
     // Test-side cleanup emulating the configured lifecycle policy.
-    await deleteBlobsWithPrefix('tmp/azure-tar/');
+    await deleteBlobsWithPrefix('__azure_tar__/');
   });
 
   it('fails source copy for a missing blob without creating the target', async () => {
@@ -543,7 +543,7 @@ describe('createTar (integration)', () => {
 
     const leftovers = [];
     for await (const blob of container.listBlobsFlat({
-      prefix: 'tmp/azure-tar/',
+      prefix: '__azure_tar__/',
     })) {
       leftovers.push(blob.name);
     }

@@ -72,7 +72,7 @@ const result = await createTar({
 });
 ```
 
-All source blobs and the target must be in the same container for `0.1.0`. If `targetKey` already exists, it is overwritten by the commit.
+All source blobs and the target must be in the same container for `0.2.0`. If `targetKey` already exists, it is overwritten by the commit.
 
 ## How it works
 
@@ -115,8 +115,8 @@ Creates a tar archive from Azure blobs and returns its metadata.
 |--------|------|----------|---------|-------------|
 | `container` | `ContainerClient` | yes | — | Azure `ContainerClient` containing sources and target |
 | `files` | `(string \| TarFileSpec)[]` | yes | — | Blob names to include, in order |
-| `targetKey` | `string` | yes | — | Destination blob name for the `.tar` |
-| `workPrefix` | `string` | no | `"tmp/azure-tar/"` | Prefix for intermediate segment blobs when needed |
+| `targetKey` | `string` | yes | — | Destination blob name for the `.tar`; must not equal or lie under `workPrefix` or the reserved `__azure_tar__` root |
+| `workPrefix` | `string` | no | `"__azure_tar__/"` | Reserved prefix for intermediate segment blobs when needed |
 | `lowMemory` | `boolean` | no | `false` | Resolve metadata page by page and commit page segments |
 | `validation` | `boolean` | no | `true` | Enable supported MD5 checks during staging |
 | `largeFileSupport` | `boolean` | no | `true` | Use GNU base-256 encoding for entries >= 8 GiB |
@@ -156,11 +156,11 @@ When `name` matches a blob with a non-ASCII path, pass the raw blob name. When `
 Config and file specs are validated before any Azure requests:
 
 - `container` must be a `ContainerClient`-like object with `getBlobClient` and `getBlockBlobClient` methods;
-- `targetKey` must be a non-empty string;
+- `targetKey` must be a non-empty string and must not equal or lie under the resolved `workPrefix` or the reserved `__azure_tar__` root (including the bare `__azure_tar__` name); use path-boundary-aware matching so lookalikes such as `__azure_tar__backup/archive.tar` remain allowed;
 - `files` must be an array of non-empty blob names or specs with non-empty `name`;
 - `size`, when provided, must be a non-negative safe integer;
 - `mtime`, when provided, must be a valid `Date`;
-- `workPrefix`, when provided, must be a non-empty string;
+- `workPrefix`, when provided, must be a non-empty string; custom values must stay dedicated to `azure-tar` and have a matching lifecycle policy;
 - `lowMemory`, `validation`, and `largeFileSupport`, when provided, must be booleans;
 - `blockSize`, when provided, must be a positive integer no greater than 4,000 MiB;
 - `sourceSasTtlMs`, when provided, must be a positive integer;
@@ -181,7 +181,7 @@ Azure also supports CRC64 options, but `azure-tar` does not calculate CRC64. `Ge
 
 ### Low-memory mode and segments
 
-With `lowMemory: true`, metadata is resolved in pages of 500 entries by default. Each page is planned and committed as one or more intermediate segment blobs under `workPrefix`, then the final target is assembled by copying segment ranges server-side and committing the final block list.
+With `lowMemory: true`, metadata is resolved in pages of 500 entries by default. Each page is planned and committed as one or more intermediate segment blobs under `workPrefix` (default layout `__azure_tar__/<run-uuid>/seg-l0-00000`), then the final target is assembled by copying segment ranges server-side and committing the final block list.
 
 Even without `lowMemory`, if an archive would require more than **50,000 committed blocks** (or exceed the current segment plan buffer), `azure-tar` switches to segment staging automatically and stitches segments through one or more hierarchy levels until the final block list fits within Azure limits.
 
@@ -236,7 +236,7 @@ On failure, `azure-tar` does not delete segment blobs or target blobs:
 
 ## Operational limits and permissions
 
-- **Same container:** all sources and the target must be in the same container in `0.1.0`. Cross-container/account source URL/auth support is not exposed yet.
+- **Same container:** all sources and the target must be in the same container in `0.2.0`. Cross-container/account source URL/auth support is not exposed yet.
 - **Source auth for `Put Block From URL`:** `azure-tar` derives source access from the `ContainerClient` credential:
   - Shared-key/connection-string clients: generates a short-lived read SAS URL per source (default 1 hour; configurable via `sourceSasTtlMs` and refreshed near expiry during long runs).
   - `TokenCredential` clients: acquires one storage token with `https://storage.azure.com/.default`, shares it across source blobs, sends Bearer `sourceAuthorization`, and refreshes it near expiry.
@@ -245,16 +245,16 @@ On failure, `azure-tar` does not delete segment blobs or target blobs:
 - **Archive tier:** `Put Block From URL` fails for source blobs in the `archive` tier; rehydrate sources first. The Azure error is passed through.
 - **Cross-region/cross-account copies:** not specially optimized; server-side copies can incur egress/transaction charges. Only same-container sources are supported initially.
 - **Costs:** staging/copying charges destination write transactions and source read transactions; intermediate segment blobs and uncommitted blocks add storage/transaction costs until the lifecycle policy expires segment blobs and Azure garbage-collects uncommitted blocks.
-- **Leases/conditions:** no lease or conditional-header options are exposed in `0.1.0`; Azure lease/immutability failures surface as SDK errors.
+- **Leases/conditions:** no lease or conditional-header options are exposed in `0.2.0`; Azure lease/immutability failures surface as SDK errors.
 - **Permissions:** the caller needs read access to source blobs plus write/create access to the destination container (for example `Storage Blob Data Contributor`, which grants read/write). The library performs no blob listing or blob deletion, so `list`/`delete` data-plane permissions are not needed by `createTar`. For SharedKey/SAS source copies, the source SAS needs read permission; for Entra, the identity needs read on sources and write on destination. Lifecycle management is an account management-plane policy separate from the caller identity.
 
 ## Cleanup
 
-`createTar` only writes temporary intermediate segment blobs under `workPrefix` (default `tmp/azure-tar/`), and only when segment staging is required. No persistent pad objects are created.
+`createTar` only writes temporary intermediate segment blobs under `workPrefix` (default `__azure_tar__/`, laid out as `__azure_tar__/<run-uuid>/seg-l<level>-<index>`), and only when segment staging is required. No persistent pad objects are created.
 
 ### Lifecycle-only cleanup
 
-`azure-tar` intentionally performs **no runtime deletion** of segment blobs. All segment cleanup is delegated to an Azure Blob Storage lifecycle-management policy matching `workPrefix`. This avoids delete permissions and client-side cleanup races while covering success, failure, process crashes, force-kills, and host loss uniformly.
+`azure-tar` intentionally performs **no runtime deletion** of segment blobs. All segment cleanup is delegated to an Azure Blob Storage lifecycle-management policy matching `workPrefix` (by default `__azure_tar__/`). This avoids delete permissions and client-side cleanup races while covering success, failure, process crashes, force-kills, and host loss uniformly.
 
 An optional `AbortSignal` cancels metadata/staging/copy/commit work, but still does not delete segment blobs; the lifecycle policy cleans them.
 
@@ -272,7 +272,7 @@ Configure an Azure Blob Storage lifecycle-management policy for the container + 
       "definition": {
         "filters": {
           "blobTypes": ["blockBlob"],
-          "prefixMatch": ["my-container/tmp/azure-tar/"]
+          "prefixMatch": ["my-container/__azure_tar__/"]
         },
         "actions": {
           "baseBlob": {
@@ -300,8 +300,10 @@ az storage account management-policy create \
 
 Important details:
 
-- `prefixMatch` entries include the container name. For multiple containers or a custom `workPrefix`, add one entry per `<container>/<workPrefix>` with the trailing slash, e.g. `my-container/custom-work/`.
+- `prefixMatch` entries include the container name. For multiple containers or a custom `workPrefix`, add one entry per `<container>/<workPrefix>` with the trailing slash, e.g. `my-container/__azure_tar__/` or `my-container/custom-work/`.
+- `targetKey` is rejected if it equals or lies under the resolved `workPrefix` or the reserved `__azure_tar__` root; target blobs are never matched by the reserved work prefix and are never deleted by the library.
 - Keep `workPrefix` dedicated to `azure-tar` segment blobs so the lifecycle rule never deletes unrelated data.
+- **Migrating from `tmp/azure-tar/` (0.1.x):** update existing lifecycle policy `prefixMatch` entries from `<container>/tmp/azure-tar/` to `<container>/__azure_tar__/`, and delete any legacy `tmp/azure-tar/` segment blobs separately if desired. Callers needing a staged rollout can pass `workPrefix: "tmp/azure-tar/"` explicitly until their policy is updated.
 - Azure evaluates lifecycle rules asynchronously (typically about once per day); use a short retention such as 1 day for temporary segments.
 - The lifecycle policy covers committed segment blobs only. Uncommitted blocks are governed by Azure's eventual garbage collection, and the final target blob is not matched by the work prefix.
 - To inspect or update an existing policy: `az storage account management-policy show --account-name <account> --resource-group <resource-group>`.
