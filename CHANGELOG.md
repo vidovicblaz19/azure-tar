@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.3
+
+### Changed
+
+- Added Dependabot configuration for npm dependencies and GitHub Actions.
+
+## 1.0.2
+
+### Changed
+
+- README now links to the companion [`gcs-tar`](https://www.npmjs.com/package/gcs-tar) package for Google Cloud Storage users.
+
 ## 1.0.1
 
 ### Fixed
