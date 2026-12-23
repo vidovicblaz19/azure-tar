@@ -2,18 +2,20 @@
 
 Create tar archives from Azure Blob Storage blobs using **server-side block staging** — **zero source data transfer through the client, near-zero CPU**.
 
-Instead of downloading source blobs and building an archive locally, `azure-tar` stages small tar headers/padding locally and copies source blob byte ranges server-side with `Put Block From URL`, then commits the ordered block list with `Put Block List`.
+Instead of downloading source blobs and building an archive locally, `azure-tar` stages small tar headers and padding locally, copies source blob byte ranges server-side with `Put Block From URL`, and commits the ordered block list with `Put Block List`. Source data is referenced in place, so archive size is bounded by Azure's block blob limits rather than client bandwidth.
 
 ## Features
 
 - **Server-side source copies** — source blob bytes are never downloaded or re-uploaded by the client.
-- **Arbitrary number of blobs** — source blob ranges are copied into the destination using Azure block staging.
+- **Any number of blobs** — ordered block planning with local byte coalescing and server-side range copies.
+- **Segment tree for large archives** — when a plan exceeds Azure's 50,000-block commit limit, intermediate segment blobs are stitched through parent levels iteratively.
 - **Long filenames** — names of 100+ UTF-8 bytes are preserved using GNU tar LongLink records.
 - **Large files** — entries of 8 GiB or larger use GNU base-256 size encoding.
-- **Segment tree for large archives** — when a plan exceeds Azure's 50,000-block commit limit, `azure-tar` materializes intermediate segment blobs and stitches them through parent levels iteratively.
 - **Low-memory mode** — optionally resolves metadata and commits segments page by page.
 - **Bounded concurrency** — metadata, local block uploads, and server-side source copies have independent tunable caps.
 - **Integrity validation** — MD5 checks for local blocks and full-blob source copies where Azure supports them.
+- **Cancellation** — an optional `AbortSignal` stops new work and propagates abort errors.
+- **Lifecycle-only cleanup** — no runtime deletion; segment blobs expire via Azure lifecycle policies.
 - **TypeScript support** — declarations are generated from source JSDoc.
 
 ## Installation
@@ -72,7 +74,7 @@ const result = await createTar({
 });
 ```
 
-All source blobs and the target must be in the same container for `1.0.0`. If `targetKey` already exists, it is overwritten by the commit.
+All source blobs and the target must be in the same container. If `targetKey` already exists, it is overwritten by the commit.
 
 ## How it works
 
@@ -95,15 +97,15 @@ For each input blob, `azure-tar` plans tar blocks in order:
 
 - Local tar bytes (headers, LongLink records, zero padding, end blocks) are coalesced into local blocks and uploaded with `stageBlock`.
 - Source data becomes copy blocks and is copied server-side with `stageBlockFromURL`.
-- Block IDs are fixed-width deterministic base64 IDs.
-- The final blob is only visible once `commitBlockList` succeeds; block completion order does not affect tar order.
-- Intermediate segment blobs are used only when needed; they are left for the Azure lifecycle policy configured on `workPrefix` to expire.
+- Block IDs are fixed-width deterministic base64 IDs, and the final blob is only visible once `commitBlockList` succeeds; block completion order does not affect tar order.
+
+Intermediate segment blobs are materialized only when needed (for archives that exceed the committed-block limit or when `lowMemory` is enabled). They live under the reserved `workPrefix` and remain there for lifecycle expiry; the library performs no runtime deletions. Metadata lookups, local uploads, source copies, and segment staging run with bounded internal concurrency (tunable via `concurrency`), so large archives neither flood Azure with simultaneous requests nor upload parts strictly one at a time.
 
 ## Compatibility
 
-- Node.js `>=22`
-- `@azure/storage-blob` `^12.34.0` as a peer dependency
-- Azurite Blob service `3.38.0` for integration tests
+azure-tar requires Node.js 22 or newer and supports `@azure/storage-blob` `^12.34.0` as a peer dependency. Integration tests run against Azurite Blob service `3.38.0`.
+
+CI runs unit tests on Node.js 22, 24, and 26, and runs the integration suite against Azurite `3.38.0`.
 
 ## API
 
@@ -113,17 +115,25 @@ Creates a tar archive from Azure blobs and returns its metadata.
 
 | Option | Type | Required | Default | Description |
 |--------|------|----------|---------|-------------|
-| `container` | `ContainerClient` | yes | — | Azure `ContainerClient` containing sources and target |
-| `files` | `(string \| TarFileSpec)[]` | yes | — | Blob names to include, in order |
+| `container` | `ContainerClient` | yes | — | Azure `ContainerClient` containing all sources and the target |
+| `files` | `(string \| TarFileSpec)[]` | yes | — | Blob names to include in the archive, in order |
 | `targetKey` | `string` | yes | — | Destination blob name for the `.tar`; must not equal or lie under `workPrefix` or the reserved `__azure_tar__` root |
-| `workPrefix` | `string` | no | `"__azure_tar__/"` | Reserved prefix for intermediate segment blobs when needed |
+| `workPrefix` | `string` | no | `"__azure_tar__/"` | Prefix for intermediate segment blobs when needed |
 | `lowMemory` | `boolean` | no | `false` | Resolve metadata page by page and commit page segments |
 | `validation` | `boolean` | no | `true` | Enable supported MD5 checks during staging |
-| `largeFileSupport` | `boolean` | no | `true` | Use GNU base-256 encoding for entries >= 8 GiB |
+| `largeFileSupport` | `boolean` | no | `true` | Use GNU base-256 encoding for entries of 8 GiB or larger |
 | `blockSize` | `number` | no | `268435456` (256 MiB) | Maximum source copy range in bytes; max 4,000 MiB |
 | `sourceSasTtlMs` | `number` | no | `3600000` (1 hour) | Shared-key source copy SAS lifetime in milliseconds; refreshed near expiry |
 | `signal` | `AbortSignal` | no | — | Optional cancellation signal; stops new work and propagates abort errors |
 | `concurrency` | `number \| { metadata?, uploads?, copies? }` | no | `16 / 8 / 8` | Caps concurrent Azure work per phase |
+
+`workPrefix` is normalized to end with `/`. With the default, temporary segment blobs use these reserved paths:
+
+```text
+__azure_tar__/<run-uuid>/seg-l<level>-<index>
+```
+
+For example, `lowMemory` page segments use names such as `__azure_tar__/<run-uuid>/seg-l0-00000`. Custom `workPrefix` values must stay dedicated to `azure-tar` and have a matching lifecycle policy.
 
 **Returns** `Promise<TarResult>`:
 
@@ -137,9 +147,9 @@ type TarResult = {
 };
 ```
 
-### File specs
+#### File specs
 
-Each `files` entry is either a blob name (metadata is fetched automatically) or:
+Each `files` entry is either a blob name (metadata is fetched automatically) or a spec object:
 
 ```js
 {
@@ -149,15 +159,15 @@ Each `files` entry is either a blob name (metadata is fetched automatically) or:
 }
 ```
 
-When `name` matches a blob with a non-ASCII path, pass the raw blob name. When `size` is omitted, metadata (`contentLength`, `lastModified`, `etag`, `versionId`, `contentMD5`) is fetched from Azure.
+When `size` is omitted, metadata (`contentLength`, `lastModified`, `etag`, `versionId`, `contentMD5`) is fetched from Azure. An explicit `mtime` is used only as a fallback for `lastModified`. When `name` matches a blob with a non-ASCII path, pass the raw blob name.
 
-### Validation
+#### Validation
 
-Config and file specs are validated before any Azure requests:
+Config and file specs are validated before any Azure requests are made:
 
 - `container` must be a `ContainerClient`-like object with `getBlobClient` and `getBlockBlobClient` methods;
-- `targetKey` must be a non-empty string and must not equal or lie under the resolved `workPrefix` or the reserved `__azure_tar__` root (including the bare `__azure_tar__` name); use path-boundary-aware matching so lookalikes such as `__azure_tar__backup/archive.tar` remain allowed;
-- `files` must be an array of non-empty blob names or specs with non-empty `name`;
+- `targetKey` must be a non-empty string and must not equal or lie under the resolved `workPrefix` or the reserved `__azure_tar__` root (including the bare `__azure_tar__` name); matching is path-boundary-aware, so lookalikes such as `__azure_tar__backup/archive.tar` remain allowed;
+- `files` must be an array of non-empty blob names or specs with a non-empty `name`;
 - `size`, when provided, must be a non-negative safe integer;
 - `mtime`, when provided, must be a valid `Date`;
 - `workPrefix`, when provided, must be a non-empty string; custom values must stay dedicated to `azure-tar` and have a matching lifecycle policy;
@@ -165,11 +175,9 @@ Config and file specs are validated before any Azure requests:
 - `blockSize`, when provided, must be a positive integer no greater than 4,000 MiB;
 - `sourceSasTtlMs`, when provided, must be a positive integer;
 - `signal`, when provided, must be an `AbortSignal`;
-- `concurrency` must be a positive integer or an object with `metadata`, `uploads`, and/or `copies` positive integers.
+- `concurrency` must be a positive integer or an object with positive `metadata`, `uploads`, and/or `copies` limits.
 
-Invalid values throw `TarAzureError` with `ErrCode.INVALID_CONFIG` and `detail.field` naming the offending option.
-
-#### Validation / checksums
+Invalid values throw `TarAzureError` with `ErrCode.INVALID_CONFIG` and `detail.field` naming the offending option. A colliding `targetKey` throws before any container operation.
 
 With `validation: true` (default):
 
@@ -179,27 +187,27 @@ With `validation: true` (default):
 
 Azure also supports CRC64 options, but `azure-tar` does not calculate CRC64. `Get Blob Properties` only returns `contentMD5` for blobs stored with one. Requests without those properties still produce valid tar bytes; set `validation: false` to omit checksum options entirely.
 
-### Low-memory mode and segments
+#### Low-memory mode and segments
 
-With `lowMemory: true`, metadata is resolved in pages of 500 entries by default. Each page is planned and committed as one or more intermediate segment blobs under `workPrefix` (default layout `__azure_tar__/<run-uuid>/seg-l0-00000`), then the final target is assembled by copying segment ranges server-side and committing the final block list.
+With `lowMemory: true`, metadata is resolved in pages of 500 entries by default. Each page is planned and committed as one or more intermediate segment blobs under `workPrefix`, then the final target is assembled by copying segment ranges server-side and committing the final block list. This bounds metadata memory usage.
 
 Even without `lowMemory`, if an archive would require more than **50,000 committed blocks** (or exceed the current segment plan buffer), `azure-tar` switches to segment staging automatically and stitches segments through one or more hierarchy levels until the final block list fits within Azure limits.
 
-### Concurrency
+#### Concurrency
 
-`concurrency` controls in-flight requests per phase:
+`concurrency` controls how many Azure requests run at once. A positive integer applies the same cap to all three phases; an object tunes them separately:
 
-- `metadata`: `Get Blob Properties` requests
-- `uploads`: local `stageBlock` requests
-- `copies`: `stageBlockFromURL` requests
+- `metadata` — `Get Blob Properties` requests
+- `uploads` — local `stageBlock` requests
+- `copies` — `stageBlockFromURL` requests
 
-Defaults are `16`, `8`, and `8`. A positive integer applies the same limit to all phases. After the first staging failure, neither local uploads nor source copies dispatch new work; in-flight requests settle before the error is thrown.
+Defaults are `16`, `8`, and `8`. Raise them to speed up very large archives, or lower them to reduce load on the storage account. After the first staging failure, neither local uploads nor source copies dispatch new work; in-flight requests settle before the error is thrown.
 
-### Large files and Azure block limits
+#### Large files and Azure block limits
 
-Tar's octal size field supports entries up to 8 GiB minus 1 byte. With `largeFileSupport: true` (default), larger entries use GNU base-256 encoding, supported by GNU tar and bsdtar but not all legacy readers. Set it to `false` to reject entries >= 8 GiB with `ErrCode.FILE_TOO_LARGE`.
+Tar's classic octal size field supports up to 8 GiB minus 1 byte per entry. With `largeFileSupport: true` (default), larger entries use GNU base-256 encoding, supported by GNU tar and bsdtar but not all legacy readers. Set it to `false` to reject entries of 8 GiB or larger with `ErrCode.FILE_TOO_LARGE`.
 
-Azure block limits enforced/documented by this library:
+Azure block limits enforced and documented by this library:
 
 | Limit | Value |
 |-------|-------|
@@ -236,27 +244,36 @@ On failure, `azure-tar` does not delete segment blobs or target blobs:
 
 ## Operational limits and permissions
 
-- **Same container:** all sources and the target must be in the same container in `1.0.0`. Cross-container/account source URL/auth support is not exposed yet.
+- **Same container:** all sources and the target must be in the same container. Cross-container/account source URL/auth support is not exposed yet.
 - **Source auth for `Put Block From URL`:** `azure-tar` derives source access from the `ContainerClient` credential:
   - Shared-key/connection-string clients: generates a short-lived read SAS URL per source (default 1 hour; configurable via `sourceSasTtlMs` and refreshed near expiry during long runs).
   - `TokenCredential` clients: acquires one storage token with `https://storage.azure.com/.default`, shares it across source blobs, sends Bearer `sourceAuthorization`, and refreshes it near expiry.
   - Public/anonymous clients: uses the blob URL as-is.
 - **Source versioning:** when `Get Blob Properties` returns a `versionId`, copy blocks pin that version in the source URL. Azure SDK `12.34` does not expose source `If-Match` conditions on `stageBlockFromURL`, so ETags are retained in metadata but not sent as copy conditions. Do not modify/delete sources during a run when versioning is disabled.
 - **Archive tier:** `Put Block From URL` fails for source blobs in the `archive` tier; rehydrate sources first. The Azure error is passed through.
-- **Cross-region/cross-account copies:** not specially optimized; server-side copies can incur egress/transaction charges. Only same-container sources are supported initially.
+- **Cross-region/cross-account copies:** not specially optimized; server-side copies can incur egress/transaction charges. Only same-container sources are supported.
 - **Costs:** staging/copying charges destination write transactions and source read transactions; intermediate segment blobs and uncommitted blocks add storage/transaction costs until the lifecycle policy expires segment blobs and Azure garbage-collects uncommitted blocks.
-- **Leases/conditions:** no lease or conditional-header options are exposed in `1.0.0`; Azure lease/immutability failures surface as SDK errors.
-- **Permissions:** the caller needs read access to source blobs plus write/create access to the destination container (for example `Storage Blob Data Contributor`, which grants read/write). The library performs no blob listing or blob deletion, so `list`/`delete` data-plane permissions are not needed by `createTar`. For SharedKey/SAS source copies, the source SAS needs read permission; for Entra, the identity needs read on sources and write on destination. Lifecycle management is an account management-plane policy separate from the caller identity.
+- **Leases/conditions:** no lease or conditional-header options are exposed; Azure lease/immutability failures surface as SDK errors.
+
+### Permissions
+
+| Access | Required for |
+|--------|--------------|
+| Read source blobs | Metadata reads and server-side source copies |
+| Write/create destination blobs | Staging local blocks, committing the target and segment blobs |
+| List/delete destination blobs | Not used by `createTar` |
+
+The caller needs read access to source blobs plus write/create access to the destination container (for example `Storage Blob Data Contributor`, which grants read/write). The library performs no blob listing or blob deletion, so `list`/`delete` data-plane permissions are not needed by `createTar`. For SharedKey/SAS source copies, the source SAS needs read permission; for Entra, the identity needs read on sources and write on destination. Lifecycle management is an account management-plane policy separate from the caller identity.
 
 ## Cleanup
 
 `createTar` only writes temporary intermediate segment blobs under `workPrefix` (default `__azure_tar__/`, laid out as `__azure_tar__/<run-uuid>/seg-l<level>-<index>`), and only when segment staging is required. No persistent pad objects are created.
 
-### Lifecycle-only cleanup
+| Prefix | Contents |
+|--------|----------|
+| `__azure_tar__/` | Temporary intermediate segment blobs (`<run-uuid>/seg-l<level>-<index>`) |
 
-`azure-tar` intentionally performs **no runtime deletion** of segment blobs. All segment cleanup is delegated to an Azure Blob Storage lifecycle-management policy matching `workPrefix` (by default `__azure_tar__/`). This avoids delete permissions and client-side cleanup races while covering success, failure, process crashes, force-kills, and host loss uniformly.
-
-An optional `AbortSignal` cancels metadata/staging/copy/commit work, but still does not delete segment blobs; the lifecycle policy cleans them.
+`azure-tar` uses **lifecycle-only cleanup**: it intentionally performs **no runtime deletion** of segment blobs or target blobs. All segment cleanup is delegated to an Azure Blob Storage lifecycle-management policy matching `workPrefix`. This avoids delete permissions and client-side cleanup races while covering success, failure, process crashes, force-kills, and host loss uniformly. An optional `AbortSignal` cancels metadata/staging/copy/commit work, but still does not delete segment blobs; the lifecycle policy cleans them. The target archive is never automatically deleted.
 
 ### Required lifecycle policy
 
@@ -303,19 +320,13 @@ Important details:
 - `prefixMatch` entries include the container name. For multiple containers or a custom `workPrefix`, add one entry per `<container>/<workPrefix>` with the trailing slash, e.g. `my-container/__azure_tar__/` or `my-container/custom-work/`.
 - `targetKey` is rejected if it equals or lies under the resolved `workPrefix` or the reserved `__azure_tar__` root; target blobs are never matched by the reserved work prefix and are never deleted by the library.
 - Keep `workPrefix` dedicated to `azure-tar` segment blobs so the lifecycle rule never deletes unrelated data.
-- **Migrating from `tmp/azure-tar/` (0.1.x):** update existing lifecycle policy `prefixMatch` entries from `<container>/tmp/azure-tar/` to `<container>/__azure_tar__/`, and delete any legacy `tmp/azure-tar/` segment blobs separately if desired. Callers needing a staged rollout can pass `workPrefix: "tmp/azure-tar/"` explicitly until their policy is updated.
 - Azure evaluates lifecycle rules asynchronously (typically about once per day); use a short retention such as 1 day for temporary segments.
 - The lifecycle policy covers committed segment blobs only. Uncommitted blocks are governed by Azure's eventual garbage collection, and the final target blob is not matched by the work prefix.
 - To inspect or update an existing policy: `az storage account management-policy show --account-name <account> --resource-group <resource-group>`.
 
 ## TypeScript
 
-Declarations are generated from source JSDoc and published with the package (`types` / `exports.types`). Public exports include:
-
-- `createTar`
-- `TarAzureError`
-- `ErrCode`
-- types: `TarAzureConfig`, `TarFileSpec`, `TarConcurrency`, `TarResult`, `ResolvedConfig`, `AzureContainer`, `AzureBlobInfo`, `ErrCodeValue`
+TypeScript declarations are generated from the source JSDoc and published with the package (`types` and `exports.types`), so both TypeScript and JavaScript consumers get autocomplete and type checking. The package exports `createTar`, `TarAzureError`, `ErrCode`, and the types `TarAzureConfig`, `TarFileSpec`, `TarConcurrency`, `TarResult`, `ResolvedConfig`, `AzureContainer`, `AzureBlobInfo`, and `ErrCodeValue`.
 
 ## Development and testing
 
@@ -327,8 +338,7 @@ npm run build
 npm run test:types
 ```
 
-`npm test` runs the unit suite. `npm run test:all` runs every test file including
-integration tests, which require Azurite to be running.
+`npm test` runs the unit suite. `npm run test:all` runs every test file including integration tests, which require Azurite to be running.
 
 Integration tests use Azurite:
 
