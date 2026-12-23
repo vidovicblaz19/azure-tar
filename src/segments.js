@@ -61,6 +61,26 @@ function* buildStitchBlocks(segments) {
 }
 
 /**
+ * Validate the internal per-commit block limit.
+ *
+ * @param {number} maxBlocks
+ * @returns {number}
+ */
+export function validateMaxBlocks(maxBlocks) {
+  const maxAllowed = Math.min(MAX_COMMITTED_BLOCKS, MAX_UNCOMMITTED_BLOCKS);
+  if (
+    !Number.isInteger(maxBlocks) ||
+    maxBlocks < 2 ||
+    maxBlocks > maxAllowed
+  ) {
+    throw new RangeError(
+      `maxBlocksPerCommit must be an integer between 2 and ${maxAllowed}, got ${maxBlocks}.`,
+    );
+  }
+  return maxBlocks;
+}
+
+/**
  * Track pending blocks and materialize segment blob levels when needed.
  */
 export class SegmentWriter {
@@ -68,18 +88,8 @@ export class SegmentWriter {
    * @param {SegmentWriterOptions} opts
    */
   constructor(opts) {
-    const maxAllowed = Math.min(MAX_COMMITTED_BLOCKS, MAX_UNCOMMITTED_BLOCKS);
-    if (
-      !Number.isInteger(opts.maxBlocks) ||
-      opts.maxBlocks < 2 ||
-      opts.maxBlocks > maxAllowed
-    ) {
-      throw new RangeError(
-        `maxBlocksPerCommit must be an integer between 2 and ${maxAllowed}, got ${opts.maxBlocks}.`,
-      );
-    }
+    this.maxBlocks = validateMaxBlocks(opts.maxBlocks);
     this.workBase = opts.workBase;
-    this.maxBlocks = opts.maxBlocks;
     this.stage = opts.stage;
     this.commit = opts.commit;
     /** @type {PlannedBlock[]} */

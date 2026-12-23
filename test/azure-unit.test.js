@@ -107,6 +107,21 @@ describe('resolveFiles', () => {
     assert.ok(withoutFallback.updated instanceof Date);
   });
 
+  it('ignores malformed contentMD5 metadata', async () => {
+    const container = new FakeContainer();
+    container.setBlob('bad-md5.txt', 'abc', {
+      contentMD5: /** @type {any} */ ('not-bytes'),
+    });
+    container.setBlob('null-md5.txt', 'abc', {
+      contentMD5: /** @type {any} */ (null),
+    });
+
+    for (const name of ['bad-md5.txt', 'null-md5.txt']) {
+      const [info] = await resolveFiles(asContainer(container), [name]);
+      assert.equal('contentMD5' in info, false);
+    }
+  });
+
   it('bounds metadata concurrency and preserves input order', async () => {
     const container = new FakeContainer();
     const names = Array.from(

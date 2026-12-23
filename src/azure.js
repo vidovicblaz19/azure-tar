@@ -1,15 +1,12 @@
 import { createHash } from 'node:crypto';
-import {
-  BlobSASPermissions,
-  StorageOAuthScopes,
-  StorageSharedKeyCredential,
-} from '@azure/storage-blob';
+import { BlobSASPermissions } from '@azure/storage-blob';
 import {
   mapLimit,
   METADATA_CONCURRENCY,
 } from './concurrency.js';
-import { TarAzureError } from './errors.js';
 import { DEFAULT_SOURCE_SAS_TTL_MS } from './limits.js';
+import { throwIfAborted } from './abort.js';
+import { getSourceAuthMode, getAccessToken } from './source-auth.js';
 
 /**
  * @typedef {import('@azure/storage-blob').ContainerClient} AzureContainer
@@ -33,7 +30,6 @@ import { DEFAULT_SOURCE_SAS_TTL_MS } from './limits.js';
 /**
  * @typedef {object} SourceCopyOptions
  * @property {Date}   [expiresOn]   - Explicit expiry time for a shared-key SAS source URL
- * @property {number} [sasExpiryMs] - Relative expiry in milliseconds for a shared-key SAS URL (default 1 hour)
  * @property {string} [versionId]   - Pin the source URL to a specific blob version when available
  * @property {import('@azure/core-auth').AccessToken} [accessToken] - Pre-fetched bearer token (internal caching)
  * @property {AbortSignal} [signal] - Optional cancellation signal
@@ -45,50 +41,6 @@ import { DEFAULT_SOURCE_SAS_TTL_MS } from './limits.js';
  * @property {import('@azure/storage-blob').HttpAuthorization} [sourceAuthorization]
  */
 
-/** @typedef {'shared-key' | 'token' | 'none'} SourceAuthMode */
-
-/**
- * Detect a shared-key credential without relying only on `instanceof`, so
- * consumers with a duplicate copy of `@azure/storage-blob` still get SAS URLs.
- *
- * @param {unknown} credential
- * @returns {boolean}
- */
-function isSharedKeyCredential(credential) {
-  if (!credential || typeof credential !== 'object') return false;
-  if (credential instanceof StorageSharedKeyCredential) return true;
-  const candidate = /** @type {Record<string, unknown>} */ (credential);
-  return (
-    typeof candidate.accountName === 'string' &&
-    typeof candidate.computeHMACSHA256 === 'function'
-  );
-}
-
-/**
- * Classify how source-copy URLs must be authorized for a container client.
- *
- * @param {AzureContainer} container
- * @returns {SourceAuthMode}
- */
-export function getSourceAuthMode(container) {
-  const credential = container.credential;
-  if (isSharedKeyCredential(credential)) return 'shared-key';
-  if (
-    credential &&
-    typeof (/** @type {any} */ (credential).getToken) === 'function'
-  ) {
-    return 'token';
-  }
-  return 'none';
-}
-
-/**
- * @param {AbortSignal} [signal]
- */
-function throwIfAborted(signal) {
-  if (signal?.aborted) signal.throwIfAborted();
-}
-
 /**
  * Fetch metadata for one blob using getProperties().
  *
@@ -98,7 +50,7 @@ function throwIfAborted(signal) {
  * @param {AbortSignal} [signal]
  * @returns {Promise<AzureBlobInfo>}
  */
-export async function getBlobInfo(container, name, fallbackMtime, signal) {
+async function getBlobInfo(container, name, fallbackMtime, signal) {
   throwIfAborted(signal);
   const props = await container
     .getBlobClient(name)
@@ -126,7 +78,7 @@ export async function getBlobInfo(container, name, fallbackMtime, signal) {
 
   if (typeof props.etag === 'string') info.etag = props.etag;
   if (typeof props.versionId === 'string') info.versionId = props.versionId;
-  if (props.contentMD5 !== undefined) info.contentMD5 = props.contentMD5;
+  if (props.contentMD5 instanceof Uint8Array) info.contentMD5 = props.contentMD5;
   if (typeof props.accessTier === 'string') info.accessTier = props.accessTier;
 
   return info;
@@ -256,7 +208,7 @@ export async function getSourceCopyAccess(container, blobName, opts = {}) {
   if (mode === 'shared-key') {
     const expiresOn =
       opts.expiresOn ??
-      new Date(Date.now() + (opts.sasExpiryMs ?? DEFAULT_SOURCE_SAS_TTL_MS));
+      new Date(Date.now() + DEFAULT_SOURCE_SAS_TTL_MS);
     const sourceUrl = await client.generateSasUrl({
       permissions: BlobSASPermissions.parse('r'),
       expiresOn,
@@ -265,22 +217,14 @@ export async function getSourceCopyAccess(container, blobName, opts = {}) {
   }
 
   if (mode === 'token') {
-    const tokenCredential =
-      /** @type {import('@azure/core-auth').TokenCredential} */ (
-        container.credential
-      );
     const token =
       opts.accessToken ??
-      (await tokenCredential.getToken(
-        StorageOAuthScopes,
-        opts.signal ? { abortSignal: opts.signal } : undefined,
+      (await getAccessToken(
+        /** @type {import('@azure/core-auth').TokenCredential} */ (
+          container.credential
+        ),
+        opts.signal,
       ));
-    if (!token || !token.token) {
-      throw new TarAzureError(
-        'Failed to acquire an access token for Azure source copy authorization.',
-        { detail: { reason: 'empty-token' } },
-      );
-    }
     return {
       sourceUrl: client.url,
       sourceAuthorization: {
@@ -368,5 +312,3 @@ export async function commitBlocks(container, blobName, blockIds, options) {
     .getBlockBlobClient(blobName)
     .commitBlockList(blockIds, options);
 }
-
-export {};

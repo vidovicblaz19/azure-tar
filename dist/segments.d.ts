@@ -1,4 +1,11 @@
 /**
+ * Validate the internal per-commit block limit.
+ *
+ * @param {number} maxBlocks
+ * @returns {number}
+ */
+export function validateMaxBlocks(maxBlocks: number): number;
+/**
  * Track pending blocks and materialize segment blob levels when needed.
  */
 export class SegmentWriter {
@@ -6,8 +13,8 @@ export class SegmentWriter {
      * @param {SegmentWriterOptions} opts
      */
     constructor(opts: SegmentWriterOptions);
-    workBase: string;
     maxBlocks: number;
+    workBase: string;
     stage: (blocks: PlannedBlock[], targetKey: string) => Promise<void>;
     commit: (targetKey: string, blockIds: string[]) => Promise<void>;
     /** @type {PlannedBlock[]} */

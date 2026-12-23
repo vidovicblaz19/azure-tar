@@ -39,12 +39,14 @@ export class SourceAccessProvider {
     sasTtlMs: number;
     now: () => number;
     signal: AbortSignal | undefined;
-    mode: import("./azure.js").SourceAuthMode;
+    mode: import("./source-auth.js").SourceAuthMode;
     /** @type {Map<string, { access: SourceCopyAccess, validUntil: number }>} */
     accessCache: Map<string, {
         access: SourceCopyAccess;
         validUntil: number;
     }>;
+    /** @type {Map<string, Promise<SourceCopyAccess>>} */
+    accessPromises: Map<string, Promise<SourceCopyAccess>>;
     /** @type {import('@azure/core-auth').AccessToken | undefined} */
     token: import("@azure/core-auth").AccessToken | undefined;
     tokenRefreshAt: number;
@@ -62,6 +64,16 @@ export class SourceAccessProvider {
         blobName: string;
         versionId?: string;
     }): Promise<SourceCopyAccess>;
+    /**
+     * @param {{ blobName: string, versionId?: string }} block
+     * @param {string} cacheKey
+     * @param {number} now
+     * @returns {Promise<SourceCopyAccess>}
+     */
+    loadAccess(block: {
+        blobName: string;
+        versionId?: string;
+    }, cacheKey: string, now: number): Promise<SourceCopyAccess>;
 }
 export type AzureContainer = import("./azure.js").AzureContainer;
 export type SourceCopyAccess = import("./azure.js").SourceCopyAccess;

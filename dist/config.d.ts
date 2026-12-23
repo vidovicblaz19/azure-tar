@@ -17,7 +17,7 @@ export type TarFileSpec = {
      */
     size?: number | undefined;
     /**
-     * - Modification time (defaults to now)
+     * - Modification time fallback when blob metadata lacks lastModified
      */
     mtime?: Date | undefined;
 };
@@ -101,4 +101,3 @@ export type ResolvedConfig = {
         copies: number;
     };
 };
-export { DEFAULT_BLOCK_SIZE, MAX_BLOCK_SIZE } from "./limits.js";

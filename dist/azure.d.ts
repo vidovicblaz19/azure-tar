@@ -1,21 +1,4 @@
 /**
- * Classify how source-copy URLs must be authorized for a container client.
- *
- * @param {AzureContainer} container
- * @returns {SourceAuthMode}
- */
-export function getSourceAuthMode(container: AzureContainer): SourceAuthMode;
-/**
- * Fetch metadata for one blob using getProperties().
- *
- * @param {AzureContainer} container
- * @param {string} name
- * @param {Date} [fallbackMtime]
- * @param {AbortSignal} [signal]
- * @returns {Promise<AzureBlobInfo>}
- */
-export function getBlobInfo(container: AzureContainer, name: string, fallbackMtime?: Date, signal?: AbortSignal): Promise<AzureBlobInfo>;
-/**
  * Resolve blob names / specs into full AzureBlobInfo by fetching
  * metadata for any entries missing size.
  *
@@ -123,10 +106,6 @@ export type SourceCopyOptions = {
      */
     expiresOn?: Date | undefined;
     /**
-     * - Relative expiry in milliseconds for a shared-key SAS URL (default 1 hour)
-     */
-    sasExpiryMs?: number | undefined;
-    /**
      * - Pin the source URL to a specific blob version when available
      */
     versionId?: string | undefined;
@@ -143,4 +122,3 @@ export type SourceCopyAccess = {
     sourceUrl: string;
     sourceAuthorization?: import("@azure/storage-blob").HttpAuthorization | undefined;
 };
-export type SourceAuthMode = "shared-key" | "token" | "none";

@@ -1,6 +1,4 @@
-import { StorageOAuthScopes } from '@azure/storage-blob';
 import {
-  getSourceAuthMode,
   getSourceCopyAccess,
   stageLocalBlock,
   stageSourceRange,
@@ -11,7 +9,8 @@ import {
 } from './planner.js';
 import { mapLimit } from './concurrency.js';
 import { DEFAULT_SOURCE_SAS_TTL_MS } from './limits.js';
-import { TarAzureError } from './errors.js';
+import { throwIfAborted } from './abort.js';
+import { getSourceAuthMode, getAccessToken } from './source-auth.js';
 
 /**
  * @typedef {import('./azure.js').AzureContainer} AzureContainer
@@ -23,13 +22,6 @@ import { TarAzureError } from './errors.js';
  */
 
 const REFRESH_MARGIN_MS = 5 * 60 * 1000;
-
-/**
- * @param {AbortSignal} [signal]
- */
-function throwIfAborted(signal) {
-  if (signal?.aborted) signal.throwIfAborted();
-}
 
 /**
  * Cache and refresh source-copy auth per (blob, version) for the run.
@@ -53,6 +45,8 @@ export class SourceAccessProvider {
     this.mode = getSourceAuthMode(container);
     /** @type {Map<string, { access: SourceCopyAccess, validUntil: number }>} */
     this.accessCache = new Map();
+    /** @type {Map<string, Promise<SourceCopyAccess>>} */
+    this.accessPromises = new Map();
     /** @type {import('@azure/core-auth').AccessToken | undefined} */
     this.token = undefined;
     this.tokenRefreshAt = 0;
@@ -74,16 +68,7 @@ export class SourceAccessProvider {
         this.container.credential
       );
     const promise = (async () => {
-      const token = await credential.getToken(
-        StorageOAuthScopes,
-        this.signal ? { abortSignal: this.signal } : undefined,
-      );
-      if (!token || !token.token) {
-        throw new TarAzureError(
-          'Failed to acquire an access token for Azure source copy authorization.',
-          { detail: { reason: 'empty-token' } },
-        );
-      }
+      const token = await getAccessToken(credential, this.signal);
       const lifetime = Math.max(0, token.expiresOnTimestamp - this.now());
       this.token = token;
       this.tokenRefreshAt =
@@ -110,6 +95,27 @@ export class SourceAccessProvider {
     const cached = this.accessCache.get(cacheKey);
     if (cached && now < cached.validUntil) return cached.access;
 
+    const pending = this.accessPromises.get(cacheKey);
+    if (pending) return pending;
+
+    const promise = this.loadAccess(block, cacheKey, now);
+    this.accessPromises.set(cacheKey, promise);
+    try {
+      return await promise;
+    } finally {
+      if (this.accessPromises.get(cacheKey) === promise) {
+        this.accessPromises.delete(cacheKey);
+      }
+    }
+  }
+
+  /**
+   * @param {{ blobName: string, versionId?: string }} block
+   * @param {string} cacheKey
+   * @param {number} now
+   * @returns {Promise<SourceCopyAccess>}
+   */
+  async loadAccess(block, cacheKey, now) {
     let access;
     let validUntil = Infinity;
 
