@@ -1,7 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { encodeHeader, encodeLongLinkHeader, pad512 } from '../src/tar.js';
-import { resolveConfig, DEFAULT_BLOCK_SIZE, MAX_BLOCK_SIZE } from '../src/config.js';
+import { resolveConfig } from '../src/config.js';
+import { DEFAULT_BLOCK_SIZE, MAX_BLOCK_SIZE } from '../src/limits.js';
 import { TarAzureError, ErrCode } from '../src/errors.js';
 import { DEFAULT_CONCURRENCY } from '../src/concurrency.js';
 import { readTarSize as readSize } from './helpers.js';

@@ -79,6 +79,27 @@ describe('SourceAccessProvider', () => {
     assert.equal(container.sasCalls.length, 2);
   });
 
+  it('shares one in-flight SAS lookup for concurrent accesses to the same blob', async () => {
+    const container = new FakeContainer();
+    container.credential = new StorageSharedKeyCredential(
+      'devstoreaccount1',
+      'dGVzdC1rZXk=',
+    );
+    container.setBlob('source.txt', 'source');
+
+    const provider = new SourceAccessProvider(asContainer(container), {
+      now: () => 1_000_000,
+    });
+
+    const [first, second] = await Promise.all([
+      provider.getAccess({ blobName: 'source.txt' }),
+      provider.getAccess({ blobName: 'source.txt' }),
+    ]);
+
+    assert.equal(first, second);
+    assert.equal(container.sasCalls.length, 1);
+  });
+
   it('returns plain blob URLs and caches them for anonymous/public clients', async () => {
     const container = new FakeContainer();
     container.setBlob('public.txt', 'payload');

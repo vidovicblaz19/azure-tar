@@ -6,8 +6,6 @@ import {
   MAX_BLOCK_SIZE,
 } from './limits.js';
 
-export { DEFAULT_BLOCK_SIZE, MAX_BLOCK_SIZE } from './limits.js';
-
 const DEFAULT_WORK_PREFIX = '__azure_tar__/';
 const RESERVED_WORK_ROOT = '__azure_tar__';
 
@@ -19,7 +17,7 @@ const RESERVED_WORK_ROOT = '__azure_tar__';
  * @typedef {object} TarFileSpec
  * @property {string} name   - Blob name in the container
  * @property {number} [size]  - File size in bytes (fetched if omitted)
- * @property {Date}   [mtime] - Modification time (defaults to now)
+ * @property {Date}   [mtime] - Modification time fallback when blob metadata lacks lastModified
  */
 
 /**

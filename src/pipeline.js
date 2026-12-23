@@ -7,12 +7,12 @@ import {
 } from './azure.js';
 import { buildBlockPlan, MAX_LOCAL_BLOCK_SIZE } from './planner.js';
 import { stagePlanBlocks, SourceAccessProvider } from './staging.js';
-import { SegmentWriter } from './segments.js';
+import { SegmentWriter, validateMaxBlocks } from './segments.js';
 import {
   MAX_BLOCK_SIZE,
   MAX_COMMITTED_BLOCKS,
-  MAX_UNCOMMITTED_BLOCKS,
 } from './limits.js';
+import { throwIfAborted } from './abort.js';
 
 /**
  * @typedef {import('./config.js').ResolvedConfig} ResolvedConfig
@@ -42,16 +42,9 @@ import {
  * @returns {ResolvedRuntime}
  */
 function resolveRuntime(runtime) {
-  const maxBlocks = runtime.maxBlocksPerCommit ?? MAX_COMMITTED_BLOCKS;
-  const maxAllowedBlocks = Math.min(
-    MAX_COMMITTED_BLOCKS,
-    MAX_UNCOMMITTED_BLOCKS,
+  const maxBlocks = validateMaxBlocks(
+    runtime.maxBlocksPerCommit ?? MAX_COMMITTED_BLOCKS,
   );
-  if (!Number.isInteger(maxBlocks) || maxBlocks < 2 || maxBlocks > maxAllowedBlocks) {
-    throw new RangeError(
-      `maxBlocksPerCommit must be an integer between 2 and ${maxAllowedBlocks}, got ${maxBlocks}.`,
-    );
-  }
 
   const pageSize = runtime.pageSize ?? 500;
   if (!Number.isInteger(pageSize) || pageSize < 1) {
@@ -87,7 +80,7 @@ function resolveRuntime(runtime) {
  * @returns {Promise<TarResult>}
  */
 export async function runArchive(cfg, runtime = {}) {
-  if (cfg.signal?.aborted) cfg.signal.throwIfAborted();
+  throwIfAborted(cfg.signal);
   const resolved = resolveRuntime(runtime);
   const container = cfg.container;
   const sourceAccess = new SourceAccessProvider(container, {

@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.1
+
+### Fixed
+
+- `getBlobInfo` now ignores malformed `contentMD5` metadata instead of exposing invalid values.
+- `SourceAccessProvider` shares in-flight source access lookups per blob/version, avoiding duplicate SAS generation for concurrent blocks of the same blob.
+
+### Changed
+
+- Internal cleanup: removed unused `sasExpiryMs` option, a redundant module export, and duplicated abort/token/`maxBlocks` validation helpers; `getBlobInfo` is now internal.
+- Corrected `TarFileSpec.mtime` JSDoc to describe its fallback behavior when blob metadata lacks `lastModified`.
+- Published package contents now include only `dist/index.js` and the public declaration chain (`index`, `config`, `azure`, `errors`), excluding internal declaration files.
+
 ## 1.0.0
 
 Initial release of `azure-tar`.

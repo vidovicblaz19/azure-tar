@@ -1,6 +1,6 @@
 {
   "name": "azure-tar",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Create tar archives from Azure Blob Storage blobs using server-side block staging — zero data transfer, near-zero CPU",
   "type": "module",
   "main": "./dist/index.js",
@@ -13,7 +13,11 @@
     }
   },
   "files": [
-    "dist/"
+    "dist/index.js",
+    "dist/index.d.ts",
+    "dist/config.d.ts",
+    "dist/azure.d.ts",
+    "dist/errors.d.ts"
   ],
   "license": "MIT",
   "author": "Blaž Vidovič <vidovicblaz19@gmail.com>",
