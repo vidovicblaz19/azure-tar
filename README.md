@@ -72,7 +72,7 @@ const result = await createTar({
 });
 ```
 
-All source blobs and the target must be in the same container for `0.2.0`. If `targetKey` already exists, it is overwritten by the commit.
+All source blobs and the target must be in the same container for `1.0.0`. If `targetKey` already exists, it is overwritten by the commit.
 
 ## How it works
 
@@ -236,7 +236,7 @@ On failure, `azure-tar` does not delete segment blobs or target blobs:
 
 ## Operational limits and permissions
 
-- **Same container:** all sources and the target must be in the same container in `0.2.0`. Cross-container/account source URL/auth support is not exposed yet.
+- **Same container:** all sources and the target must be in the same container in `1.0.0`. Cross-container/account source URL/auth support is not exposed yet.
 - **Source auth for `Put Block From URL`:** `azure-tar` derives source access from the `ContainerClient` credential:
   - Shared-key/connection-string clients: generates a short-lived read SAS URL per source (default 1 hour; configurable via `sourceSasTtlMs` and refreshed near expiry during long runs).
   - `TokenCredential` clients: acquires one storage token with `https://storage.azure.com/.default`, shares it across source blobs, sends Bearer `sourceAuthorization`, and refreshes it near expiry.
@@ -245,7 +245,7 @@ On failure, `azure-tar` does not delete segment blobs or target blobs:
 - **Archive tier:** `Put Block From URL` fails for source blobs in the `archive` tier; rehydrate sources first. The Azure error is passed through.
 - **Cross-region/cross-account copies:** not specially optimized; server-side copies can incur egress/transaction charges. Only same-container sources are supported initially.
 - **Costs:** staging/copying charges destination write transactions and source read transactions; intermediate segment blobs and uncommitted blocks add storage/transaction costs until the lifecycle policy expires segment blobs and Azure garbage-collects uncommitted blocks.
-- **Leases/conditions:** no lease or conditional-header options are exposed in `0.2.0`; Azure lease/immutability failures surface as SDK errors.
+- **Leases/conditions:** no lease or conditional-header options are exposed in `1.0.0`; Azure lease/immutability failures surface as SDK errors.
 - **Permissions:** the caller needs read access to source blobs plus write/create access to the destination container (for example `Storage Blob Data Contributor`, which grants read/write). The library performs no blob listing or blob deletion, so `list`/`delete` data-plane permissions are not needed by `createTar`. For SharedKey/SAS source copies, the source SAS needs read permission; for Entra, the identity needs read on sources and write on destination. Lifecycle management is an account management-plane policy separate from the caller identity.
 
 ## Cleanup

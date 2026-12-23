@@ -1,10 +1,10 @@
 # azure-tar implementation plan
 
-Status: Draft for review — updated for `0.2.0`
+Status: Draft for review — updated for `1.0.0`
 Baseline: `gcs-tar` 1.5.0 architecture copied into `../azure-tar`
-Target: `azure-tar@0.1.0` (initial release; current is `0.2.0`)
+Target: `azure-tar@0.1.0` (initial release; current is `1.0.0`)
 
-> **Current (0.2.0):** default `workPrefix` is `__azure_tar__/`; target keys
+> **Current (1.0.0):** default `workPrefix` is `__azure_tar__/`; target keys
 > equal to or under the resolved `workPrefix` or reserved `__azure_tar__` root
 > are rejected with `ErrCode.INVALID_CONFIG`; lifecycle policy examples target
 > `<container>/__azure_tar__/`; cleanup remains lifecycle-only with no runtime

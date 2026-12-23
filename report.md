@@ -2,7 +2,7 @@
 
 Status: analysis only — no source changes in this pass.
 
-> **Current (0.2.0):** default `workPrefix` is `__azure_tar__/`; lifecycle
+> **Current (1.0.0):** default `workPrefix` is `__azure_tar__/`; lifecycle
 > policies match `<container>/__azure_tar__/`; targets inside the work prefix or
 > reserved root are rejected; runtime cleanup remains removed. The `0.1.0`
 > findings below describe the reviewed snapshot; see README/CHANGELOG for the
