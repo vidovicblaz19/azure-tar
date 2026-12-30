@@ -1,3 +1,37 @@
+export type AzureContainer = import('@azure/storage-blob').ContainerClient;
+export type TarFileSpec = import('./config.js').TarFileSpec;
+export type TarResult = import('./index.js').TarResult;
+export type AzureBlobInfo = {
+    name: string;
+    size: number;
+    updated: Date;
+    etag?: string;
+    versionId?: string;
+    contentMD5?: Uint8Array;
+    accessTier?: string;
+};
+export type SourceCopyOptions = {
+    /**
+     * - Explicit expiry time for a shared-key SAS source URL
+     */
+    expiresOn?: Date;
+    /**
+     * - Pin the source URL to a specific blob version when available
+     */
+    versionId?: string;
+    /**
+     * - Pre-fetched bearer token (internal caching)
+     */
+    accessToken?: import('@azure/core-auth').AccessToken;
+    /**
+     * - Optional cancellation signal
+     */
+    signal?: AbortSignal;
+};
+export type SourceCopyAccess = {
+    sourceUrl: string;
+    sourceAuthorization?: import('@azure/storage-blob').HttpAuthorization;
+};
 /**
  * Resolve blob names / specs into full AzureBlobInfo by fetching
  * metadata for any entries missing size.
@@ -8,7 +42,7 @@
  * @param {AbortSignal} [signal]
  * @returns {Promise<AzureBlobInfo[]>}
  */
-export function resolveFiles(container: AzureContainer, entries: (string | TarFileSpec)[], limit?: number, signal?: AbortSignal): Promise<AzureBlobInfo[]>;
+export declare function resolveFiles(container: AzureContainer, entries: (string | TarFileSpec)[], limit?: number, signal?: AbortSignal): Promise<AzureBlobInfo[]>;
 /**
  * Resolve files page by page for low-memory mode.
  *
@@ -19,7 +53,7 @@ export function resolveFiles(container: AzureContainer, entries: (string | TarFi
  * @param {AbortSignal} [signal]
  * @yields {AzureBlobInfo[]}
  */
-export function resolveFilesPaged(container: AzureContainer, entries: (string | TarFileSpec)[], limit?: number, pageSize?: number, signal?: AbortSignal): AsyncGenerator<AzureBlobInfo[], void, unknown>;
+export declare function resolveFilesPaged(container: AzureContainer, entries: (string | TarFileSpec)[], limit?: number, pageSize?: number, signal?: AbortSignal): AsyncGenerator<AzureBlobInfo[], void, unknown>;
 /**
  * Read result metadata from the committed destination blob.
  *
@@ -28,7 +62,7 @@ export function resolveFilesPaged(container: AzureContainer, entries: (string | 
  * @param {AbortSignal} [signal]
  * @returns {Promise<TarResult>}
  */
-export function getResultMeta(container: AzureContainer, key: string, signal?: AbortSignal): Promise<TarResult>;
+export declare function getResultMeta(container: AzureContainer, key: string, signal?: AbortSignal): Promise<TarResult>;
 /**
  * Build source URL / authorization for Put Block From URL.
  *
@@ -42,7 +76,7 @@ export function getResultMeta(container: AzureContainer, key: string, signal?: A
  * @param {SourceCopyOptions} [opts]
  * @returns {Promise<SourceCopyAccess>}
  */
-export function getSourceCopyAccess(container: AzureContainer, blobName: string, opts?: SourceCopyOptions): Promise<SourceCopyAccess>;
+export declare function getSourceCopyAccess(container: AzureContainer, blobName: string, opts?: SourceCopyOptions): Promise<SourceCopyAccess>;
 /**
  * Stage a local block on the destination block blob.
  *
@@ -58,9 +92,9 @@ export function getSourceCopyAccess(container: AzureContainer, blobName: string,
  * @param {AbortSignal} [opts.signal]
  * @returns {Promise<void>}
  */
-export function stageLocalBlock(container: AzureContainer, blobName: string, blockId: string, bytes: Buffer, opts?: {
-    validation?: boolean | undefined;
-    signal?: AbortSignal | undefined;
+export declare function stageLocalBlock(container: AzureContainer, blobName: string, blockId: string, bytes: Buffer, opts?: {
+    validation?: boolean;
+    signal?: AbortSignal;
 }): Promise<void>;
 /**
  * Stage a server-side source range block with Put Block From URL.
@@ -74,7 +108,7 @@ export function stageLocalBlock(container: AzureContainer, blobName: string, blo
  * @param {import('@azure/storage-blob').BlockBlobStageBlockFromURLOptions} [options]
  * @returns {Promise<void>}
  */
-export function stageSourceRange(container: AzureContainer, blobName: string, blockId: string, sourceUrl: string, offset: number, count: number, options?: import("@azure/storage-blob").BlockBlobStageBlockFromURLOptions): Promise<void>;
+export declare function stageSourceRange(container: AzureContainer, blobName: string, blockId: string, sourceUrl: string, offset: number, count: number, options?: import('@azure/storage-blob').BlockBlobStageBlockFromURLOptions): Promise<void>;
 /**
  * Commit an ordered block list to the destination blob.
  *
@@ -84,41 +118,4 @@ export function stageSourceRange(container: AzureContainer, blobName: string, bl
  * @param {import('@azure/storage-blob').BlockBlobCommitBlockListOptions} [options]
  * @returns {Promise<void>}
  */
-export function commitBlocks(container: AzureContainer, blobName: string, blockIds: string[], options?: import("@azure/storage-blob").BlockBlobCommitBlockListOptions): Promise<void>;
-export type AzureContainer = import("@azure/storage-blob").ContainerClient;
-export type TarFileSpec = import("./config.js").TarFileSpec;
-export type TarResult = import("./index.js").TarResult;
-/**
- * Metadata for a source blob.
- */
-export type AzureBlobInfo = {
-    name: string;
-    size: number;
-    updated: Date;
-    etag?: string | undefined;
-    versionId?: string | undefined;
-    contentMD5?: Uint8Array<ArrayBufferLike> | undefined;
-    accessTier?: string | undefined;
-};
-export type SourceCopyOptions = {
-    /**
-     * - Explicit expiry time for a shared-key SAS source URL
-     */
-    expiresOn?: Date | undefined;
-    /**
-     * - Pin the source URL to a specific blob version when available
-     */
-    versionId?: string | undefined;
-    /**
-     * - Pre-fetched bearer token (internal caching)
-     */
-    accessToken?: import("@azure/core-auth").AccessToken | undefined;
-    /**
-     * - Optional cancellation signal
-     */
-    signal?: AbortSignal | undefined;
-};
-export type SourceCopyAccess = {
-    sourceUrl: string;
-    sourceAuthorization?: import("@azure/storage-blob").HttpAuthorization | undefined;
-};
+export declare function commitBlocks(container: AzureContainer, blobName: string, blockIds: string[], options?: import('@azure/storage-blob').BlockBlobCommitBlockListOptions): Promise<void>;

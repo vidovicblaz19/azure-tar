@@ -5,6 +5,7 @@
     "moduleResolution": "NodeNext",
     "checkJs": true,
     "maxNodeModuleJsDepth": 0,
+    "types": ["node"],
     "strict": true,
     "noEmit": true
   },

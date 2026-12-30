@@ -1,3 +1,47 @@
+export type TarEntry = {
+    /**
+     * - file path in archive
+     */
+    name: string;
+    /**
+     * - file size in bytes
+     */
+    size: number;
+    /**
+     * - unix permissions (default 0o644)
+     */
+    mode?: number;
+    /**
+     * - modification time (default now)
+     */
+    mtime?: Date;
+    /**
+     * - owner uid (default 0)
+     */
+    uid?: number;
+    /**
+     * - owner gid (default 0)
+     */
+    gid?: number;
+    /**
+     * - owner name (default "")
+     */
+    uname?: string;
+    /**
+     * - group name (default "")
+     */
+    gname?: string;
+    /**
+     * - '0'=file, '5'=dir (default '0')
+     */
+    typeflag?: string;
+};
+export type EncodeHeaderOptions = {
+    /**
+     * - Use GNU base-256 for entries >= 8 GiB (default true; requires a reader that supports the GNU extension)
+     */
+    largeFileSupport?: boolean;
+};
 /**
  * @typedef {object} TarEntry
  * @property {string}  name       - file path in archive
@@ -21,14 +65,14 @@
  * @param {EncodeHeaderOptions} [opts]
  * @returns {Buffer}
  */
-export function encodeHeader(entry: TarEntry, opts?: EncodeHeaderOptions): Buffer;
+export declare function encodeHeader(entry: TarEntry, opts?: EncodeHeaderOptions): Buffer;
 /**
  * Round size up to the next 512-byte boundary.
  *
  * @param {number} size
  * @returns {number}
  */
-export function pad512(size: number): number;
+export declare function pad512(size: number): number;
 /**
  * Create a 512-byte GNU tar LongLink header (typeflag 'L') for
  * filenames longer than 100 bytes. The body (pathname + NUL,
@@ -37,48 +81,4 @@ export function pad512(size: number): number;
  * @param {string} path - the full file path (> 99 chars)
  * @returns {Buffer}
  */
-export function encodeLongLinkHeader(path: string): Buffer;
-export type TarEntry = {
-    /**
-     * - file path in archive
-     */
-    name: string;
-    /**
-     * - file size in bytes
-     */
-    size: number;
-    /**
-     * - unix permissions (default 0o644)
-     */
-    mode?: number | undefined;
-    /**
-     * - modification time (default now)
-     */
-    mtime?: Date | undefined;
-    /**
-     * - owner uid (default 0)
-     */
-    uid?: number | undefined;
-    /**
-     * - owner gid (default 0)
-     */
-    gid?: number | undefined;
-    /**
-     * - owner name (default "")
-     */
-    uname?: string | undefined;
-    /**
-     * - group name (default "")
-     */
-    gname?: string | undefined;
-    /**
-     * - '0'=file, '5'=dir (default '0')
-     */
-    typeflag?: string | undefined;
-};
-export type EncodeHeaderOptions = {
-    /**
-     * - Use GNU base-256 for entries >= 8 GiB (default true; requires a reader that supports the GNU extension)
-     */
-    largeFileSupport?: boolean | undefined;
-};
+export declare function encodeLongLinkHeader(path: string): Buffer;
