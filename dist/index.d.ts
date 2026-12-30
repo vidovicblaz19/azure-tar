@@ -1,3 +1,18 @@
+export { TarAzureError, ErrCode } from './errors.js';
+export type TarAzureConfig = import('./config.js').TarAzureConfig;
+export type TarFileSpec = import('./config.js').TarFileSpec;
+export type TarConcurrency = import('./config.js').TarConcurrency;
+export type ResolvedConfig = import('./config.js').ResolvedConfig;
+export type AzureContainer = import('./azure.js').AzureContainer;
+export type AzureBlobInfo = import('./azure.js').AzureBlobInfo;
+export type ErrCodeValue = import('./errors.js').ErrCodeValue;
+export type TarResult = {
+    key: string;
+    size: number;
+    etag: string;
+    lastModified: Date;
+    versionId?: string;
+};
 /**
  * @typedef {import('./config.js').TarAzureConfig} TarAzureConfig
  * @typedef {import('./config.js').TarFileSpec} TarFileSpec
@@ -26,22 +41,4 @@
  * @throws {TarAzureError} on invalid config or file specs
  * @throws Azure API errors pass through unwrapped
  */
-export function createTar(opts: TarAzureConfig): Promise<TarResult>;
-export type TarAzureConfig = import("./config.js").TarAzureConfig;
-export type TarFileSpec = import("./config.js").TarFileSpec;
-export type TarConcurrency = import("./config.js").TarConcurrency;
-export type ResolvedConfig = import("./config.js").ResolvedConfig;
-export type AzureContainer = import("./azure.js").AzureContainer;
-export type AzureBlobInfo = import("./azure.js").AzureBlobInfo;
-export type ErrCodeValue = import("./errors.js").ErrCodeValue;
-/**
- * Result metadata for a committed tar blob.
- */
-export type TarResult = {
-    key: string;
-    size: number;
-    etag: string;
-    lastModified: Date;
-    versionId?: string | undefined;
-};
-export { TarAzureError, ErrCode } from "./errors.js";
+export declare function createTar(opts: TarAzureConfig): Promise<TarResult>;

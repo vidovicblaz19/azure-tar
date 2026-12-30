@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.4
+
+### Changed
+
+- Updated dev tooling to TypeScript 7.1, esbuild 0.28.2, and `@types/node` 26, and regenerated `dist/` declarations for the TypeScript 7 emitter.
+- Added explicit Node type configuration to TypeScript configs for TypeScript 7 compatibility.
+- Dependabot now groups only minor/patch updates and ignores major updates for build tooling and runtime type dependencies to keep committed declarations stable.
+
 ## 1.0.3
 
 ### Changed

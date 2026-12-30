@@ -1,36 +1,45 @@
-/**
- * @param {PlannedBlock} block
- * @returns {block is LocalBlock}
- */
-export function isLocalBlock(block: PlannedBlock): block is LocalBlock;
-/**
- * @param {PlannedBlock} block
- * @returns {block is CopyBlock}
- */
-export function isCopyBlock(block: PlannedBlock): block is CopyBlock;
-/**
- * Create a fixed-width base64 block ID.
- *
- * The encoded ID is always 16 characters (12 raw bytes): one kind byte,
- * three reserved zero bytes, and an 8-byte big-endian counter.
- *
- * @param {number} index
- * @param {'local'|'copy'} kind
- * @returns {string}
- */
-export function makeBlockId(index: number, kind: "local" | "copy"): string;
-/**
- * Plan an ordered Azure block list for a tar archive.
- *
- * Local tar bytes (headers, LongLink records, padding, end blocks) are
- * coalesced into local blocks. Source data becomes copy blocks split at
- * `blockSize`. The end-of-archive marker is always two 512-byte zero blocks.
- *
- * @param {AzureBlobInfo[]} files
- * @param {PlanOptions} [opts]
- * @returns {PlannedBlock[]}
- */
-export function buildBlockPlan(files: AzureBlobInfo[], opts?: PlanOptions): PlannedBlock[];
+export type AzureBlobInfo = import('./azure.js').AzureBlobInfo;
+export type LocalBlock = {
+    kind: 'local';
+    blockId: string;
+    bytes: Buffer;
+};
+export type CopyBlock = {
+    kind: 'copy';
+    blockId: string;
+    blobName: string;
+    offset: number;
+    count: number;
+    etag?: string;
+    versionId?: string;
+    /**
+     * - MD5 for full-blob copies when available
+     */
+    sourceContentMD5?: Uint8Array;
+};
+export type PlannedBlock = LocalBlock | CopyBlock;
+export type PlanOptions = {
+    /**
+     * - Use GNU base-256 for entries >= 8 GiB (default true)
+     */
+    largeFileSupport?: boolean;
+    /**
+     * - Maximum source copy block size in bytes (default 256 MiB)
+     */
+    blockSize?: number;
+    /**
+     * - Internal cap for coalesced local blocks (default 4 MiB)
+     */
+    maxLocalBlockSize?: number;
+    /**
+     * - Append the 1024-byte end marker (default true)
+     */
+    includeEndBlocks?: boolean;
+    /**
+     * - Starting block ID counter (default 0)
+     */
+    startIndex?: number;
+};
 /**
  * @typedef {import('./azure.js').AzureBlobInfo} AzureBlobInfo
  */
@@ -61,46 +70,37 @@ export function buildBlockPlan(files: AzureBlobInfo[], opts?: PlanOptions): Plan
  * @property {number} [startIndex] - Starting block ID counter (default 0)
  */
 /** Maximum bytes combined into one staged local block. */
-export const MAX_LOCAL_BLOCK_SIZE: number;
-export type AzureBlobInfo = import("./azure.js").AzureBlobInfo;
-export type LocalBlock = {
-    kind: "local";
-    blockId: string;
-    bytes: Buffer;
-};
-export type CopyBlock = {
-    kind: "copy";
-    blockId: string;
-    blobName: string;
-    offset: number;
-    count: number;
-    etag?: string | undefined;
-    versionId?: string | undefined;
-    /**
-     * - MD5 for full-blob copies when available
-     */
-    sourceContentMD5?: Uint8Array<ArrayBufferLike> | undefined;
-};
-export type PlannedBlock = LocalBlock | CopyBlock;
-export type PlanOptions = {
-    /**
-     * - Use GNU base-256 for entries >= 8 GiB (default true)
-     */
-    largeFileSupport?: boolean | undefined;
-    /**
-     * - Maximum source copy block size in bytes (default 256 MiB)
-     */
-    blockSize?: number | undefined;
-    /**
-     * - Internal cap for coalesced local blocks (default 4 MiB)
-     */
-    maxLocalBlockSize?: number | undefined;
-    /**
-     * - Append the 1024-byte end marker (default true)
-     */
-    includeEndBlocks?: boolean | undefined;
-    /**
-     * - Starting block ID counter (default 0)
-     */
-    startIndex?: number | undefined;
-};
+export declare const MAX_LOCAL_BLOCK_SIZE: number;
+/**
+ * @param {PlannedBlock} block
+ * @returns {block is LocalBlock}
+ */
+export declare function isLocalBlock(block: PlannedBlock): block is LocalBlock;
+/**
+ * @param {PlannedBlock} block
+ * @returns {block is CopyBlock}
+ */
+export declare function isCopyBlock(block: PlannedBlock): block is CopyBlock;
+/**
+ * Create a fixed-width base64 block ID.
+ *
+ * The encoded ID is always 16 characters (12 raw bytes): one kind byte,
+ * three reserved zero bytes, and an 8-byte big-endian counter.
+ *
+ * @param {number} index
+ * @param {'local'|'copy'} kind
+ * @returns {string}
+ */
+export declare function makeBlockId(index: number, kind: 'local' | 'copy'): string;
+/**
+ * Plan an ordered Azure block list for a tar archive.
+ *
+ * Local tar bytes (headers, LongLink records, padding, end blocks) are
+ * coalesced into local blocks. Source data becomes copy blocks split at
+ * `blockSize`. The end-of-archive marker is always two 512-byte zero blocks.
+ *
+ * @param {AzureBlobInfo[]} files
+ * @param {PlanOptions} [opts]
+ * @returns {PlannedBlock[]}
+ */
+export declare function buildBlockPlan(files: AzureBlobInfo[], opts?: PlanOptions): PlannedBlock[];

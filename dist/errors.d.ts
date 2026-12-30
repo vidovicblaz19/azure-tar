@@ -5,7 +5,11 @@
  *
  * @extends Error
  */
-export class TarAzureError extends Error {
+export declare class TarAzureError extends Error {
+    /** @type {string} */
+    code: string;
+    /** @type {Record<string, unknown>} */
+    detail: Record<string, unknown>;
     /**
      * @param {string} message
      * @param {object} [opts]
@@ -13,14 +17,15 @@ export class TarAzureError extends Error {
      * @param {Record<string, unknown>} [opts.detail]
      */
     constructor(message: string, opts?: {
-        code?: string | undefined;
-        detail?: Record<string, unknown> | undefined;
+        code?: string;
+        detail?: Record<string, unknown>;
     });
-    /** @type {string} */
-    code: string;
-    /** @type {Record<string, unknown>} */
-    detail: Record<string, unknown>;
 }
+export type ErrCodeMap = {
+    INVALID_CONFIG: 'ERR_INVALID_CONFIG';
+    FILE_TOO_LARGE: 'ERR_FILE_TOO_LARGE';
+    INVALID_SIZE: 'ERR_INVALID_SIZE';
+};
 /**
  * @typedef {object} ErrCodeMap
  * @property {'ERR_INVALID_CONFIG'} INVALID_CONFIG
@@ -32,10 +37,6 @@ export class TarAzureError extends Error {
  *
  * @type {Readonly<ErrCodeMap>}
  */
-export const ErrCode: Readonly<ErrCodeMap>;
-export type ErrCodeMap = {
-    INVALID_CONFIG: "ERR_INVALID_CONFIG";
-    FILE_TOO_LARGE: "ERR_FILE_TOO_LARGE";
-    INVALID_SIZE: "ERR_INVALID_SIZE";
-};
+export declare const ErrCode: Readonly<ErrCodeMap>;
 export type ErrCodeValue = ErrCodeMap[keyof ErrCodeMap];
+/** @typedef {ErrCodeMap[keyof ErrCodeMap]} ErrCodeValue */

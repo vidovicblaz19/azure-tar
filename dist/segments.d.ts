@@ -1,18 +1,27 @@
+export type PlannedBlock = import('./planner.js').PlannedBlock;
+export type CopyBlock = import('./planner.js').CopyBlock;
+export type SegmentRef = {
+    key: string;
+    size: number;
+};
+export type SegmentWriterOptions = {
+    workBase: string;
+    maxBlocks: number;
+    segmented?: boolean;
+    stage: (blocks: PlannedBlock[], targetKey: string) => Promise<void>;
+    commit: (targetKey: string, blockIds: string[]) => Promise<void>;
+};
 /**
  * Validate the internal per-commit block limit.
  *
  * @param {number} maxBlocks
  * @returns {number}
  */
-export function validateMaxBlocks(maxBlocks: number): number;
+export declare function validateMaxBlocks(maxBlocks: number): number;
 /**
  * Track pending blocks and materialize segment blob levels when needed.
  */
-export class SegmentWriter {
-    /**
-     * @param {SegmentWriterOptions} opts
-     */
-    constructor(opts: SegmentWriterOptions);
+export declare class SegmentWriter {
     maxBlocks: number;
     workBase: string;
     stage: (blocks: PlannedBlock[], targetKey: string) => Promise<void>;
@@ -24,6 +33,10 @@ export class SegmentWriter {
     /** @type {Map<number, number>} */
     segmentCounters: Map<number, number>;
     segmented: boolean;
+    /**
+     * @param {SegmentWriterOptions} opts
+     */
+    constructor(opts: SegmentWriterOptions);
     /**
      * @param {number} level
      * @returns {string}
@@ -51,16 +64,3 @@ export class SegmentWriter {
      */
     finalize(): Promise<PlannedBlock[]>;
 }
-export type PlannedBlock = import("./planner.js").PlannedBlock;
-export type CopyBlock = import("./planner.js").CopyBlock;
-export type SegmentRef = {
-    key: string;
-    size: number;
-};
-export type SegmentWriterOptions = {
-    workBase: string;
-    maxBlocks: number;
-    segmented?: boolean | undefined;
-    stage: (blocks: PlannedBlock[], targetKey: string) => Promise<void>;
-    commit: (targetKey: string, blockIds: string[]) => Promise<void>;
-};
